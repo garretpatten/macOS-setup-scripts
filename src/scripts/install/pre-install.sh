@@ -4,15 +4,15 @@
 source "$(dirname "$0")/../utils.sh"
 
 if ! command -v brew >/dev/null 2>&1; then
-    /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" 2>>"$ERROR_LOG_FILE" || true
+    run_safe bash -c 'curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh | /bin/bash'
 fi
 
-brew update 2>>"$ERROR_LOG_FILE" || true
-brew upgrade 2>>"$ERROR_LOG_FILE" || true
-brew cleanup 2>>"$ERROR_LOG_FILE" || true
-brew analytics off 2>>"$ERROR_LOG_FILE" || true
+run_safe brew update
+run_safe brew upgrade
+run_safe brew cleanup
+run_safe brew analytics off
 
-sudo rm -rf /Library/Developer/CommandLineTools/ 2>>"$ERROR_LOG_FILE" || true
-sudo xcode-select --install 2>>"$ERROR_LOG_FILE" || true
-sudo xcodebuild -license accept 2>>"$ERROR_LOG_FILE" || true
-softwareupdate --all --install --force 2>>"$ERROR_LOG_FILE" || true
+run_safe sudo rm -rf /Library/Developer/CommandLineTools/
+run_safe sudo xcode-select --install
+run_safe sudo xcodebuild -license accept
+run_safe softwareupdate --all --install --force

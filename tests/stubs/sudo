@@ -1,0 +1,5 @@
+#!/bin/bash
+# Fake sudo for unit tests: drop the sudo itself and run the command as the
+# current user. Enough for scripts that only need the sudo invocation shape.
+
+exec "$@"

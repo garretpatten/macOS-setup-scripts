@@ -3,8 +3,16 @@ name: 'Test Runner'
 on:
   push:
     branches: [master]
+    # Skip the ~31 min macOS job (and the bats job it waits for) on docs and
+    # workflow-only diffs; the quality-checks workflow still lints those.
+    paths-ignore:
+      - '**.md'
+      - '.github/**'
   pull_request:
     branches: [master]
+    paths-ignore:
+      - '**.md'
+      - '.github/**'
 
 permissions:
   contents: read
@@ -50,6 +58,8 @@ jobs:
     name: 'Test macOS Setup Scripts'
     runs-on: macos-latest
     timeout-minutes: 60
+    # The 15 s bats job gates the ~31 min macOS job.
+    needs: unit-tests
 
     steps:
       - name: Checkout repository
@@ -69,46 +79,62 @@ jobs:
           # --ci skips pre-install.sh (Homebrew bootstrap, Xcode CLT,
           # softwareupdate).
           # GitHub Actions macOS runners already have these installed.
+          # No `|| true`: a hard failure of master.sh itself must fail the
+          # step; best-effort command failures are logged by the scripts and
+          # judged by the error-log check below.
           cd src/scripts
-          bash master.sh --ci 2>>"$GITHUB_WORKSPACE/setup_errors.log" || true
+          bash master.sh --ci 2>>"$GITHUB_WORKSPACE/setup_errors.log"
 
       - name: Check error log
         working-directory: ${{ github.workspace }}
         run: |
-          # Only show actual errors, not warnings or informational messages
-          # Look for lines that indicate real failures:
-          # - Lines starting with "Error:" (not "Warning:")
-          # - Fatal errors (excluding expected network issues and colima VM
-          # errors in CI)
-          # - Exit status errors (excluding GitHub Actions messages)
-          # - Actual failure messages
+          # Leaf scripts record every best-effort command failure as a
+          # structured "[ERROR]" line (utils.sh run_safe), and the
+          # orchestrators log "[ERROR] Failed to execute ..." when a child
+          # script dies. Raw child stderr in the log is not itself an error.
+          # chsh (needs the user's password) and colima start (needs a VM)
+          # can never succeed on a GitHub-hosted runner, so their failures
+          # are tolerated here.
           ERROR_LOG="setup_errors.log"
-          if [[ -f "$ERROR_LOG" ]] && [[ -s "$ERROR_LOG" ]]; then
-            FILTERED_LOG=$(mktemp)
-            noise='^[a-zA-Z_][a-zA-Z0-9_]* \(\)|^local |^mkdir -p|^cp |^curl '
-            noise+='|^if \[\[|^then|^else|^fi|^return |^export |^==> Fetching'
-            noise+='|^🍺.*was successfully installed'
-            err_only='^Error:|^\[.*\] \[ERROR\]|fatal error|fatal:.*error|'
-            err_only+='exit status [1-9]|exit code [1-9]|'
-            err_only+='Failed to|failed to|FAILED'
-            ci_safe='fatal: unable to access.*Could not resolve host|'
-            ci_safe+='chsh:.*Credentials|chsh:.*PAM|chsh:.*password|'
-            ci_safe+='time=.*level=fatal.*colima|'
-            ci_safe+='time=.*level=fatal.*error starting vm|'
-            ci_safe+='Error: Process completed with exit code'
-            grep -v -E "$noise" "$ERROR_LOG" | \
-              grep -E "$err_only" | \
-              grep -v -E "$ci_safe" | \
-              grep -v '^[[:space:]]*$' > "$FILTERED_LOG" || true
+          if [[ -f "$ERROR_LOG" && -s "$ERROR_LOG" ]]; then
+              FILTERED_LOG=$(mktemp)
+              grep '\[ERROR\]' "$ERROR_LOG" \
+                  | grep -v -E 'Command failed: (sudo )?chsh ' \
+                  | grep -v 'Command failed: colima start' \
+                  | grep -v '^[[:space:]]*$' >"$FILTERED_LOG" || true
 
-            if [[ -s "$FILTERED_LOG" ]]; then
-              echo "❌ Errors found:"
-              cat "$FILTERED_LOG"
+              if [[ -s "$FILTERED_LOG" ]]; then
+                  echo "❌ Errors found:"
+                  cat "$FILTERED_LOG"
+                  rm -f "$FILTERED_LOG"
+                  exit 1
+              fi
               rm -f "$FILTERED_LOG"
-              exit 1
-            fi
-            rm -f "$FILTERED_LOG"
           fi
+
+      - name: Verify key packages installed
+        run: |
+          # Sample the brew database for one or two packages per install
+          # category. Casks ship only an app bundle (no linked binary), so a
+          # `brew list` probe works for both formulae and casks.
+          missing=0
+          for pkg in \
+              ripgrep jq \
+              neovim gh visual-studio-code \
+              gstreamer vlc \
+              raycast google-chrome \
+              nmap signal \
+              tmux zsh ghostty \
+              ; do
+              if brew list --formula "$pkg" >/dev/null 2>&1 \
+                  || brew list --cask "$pkg" >/dev/null 2>&1; then
+                  echo "✅ $pkg"
+              else
+                  echo "❌ $pkg was not installed by the setup run"
+                  missing=1
+              fi
+          done
+          exit "$missing"
 
       - name: Verify Google Chrome installation
         run: |

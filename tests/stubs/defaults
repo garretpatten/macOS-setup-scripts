@@ -1,0 +1,5 @@
+#!/bin/bash
+# Fake defaults for unit tests. Records its arguments in $STUB_CALL_LOG and
+# always succeeds, like `defaults write` does on a healthy macOS host.
+
+echo "defaults $*" >>"${STUB_CALL_LOG:-/dev/null}"

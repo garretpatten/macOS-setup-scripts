@@ -18,6 +18,20 @@ log_error() {
     echo "[$timestamp] [ERROR] $message" >>"$ERROR_LOG_FILE"
 }
 
+# Run a best-effort command: append its stderr to the error log and record an
+# [ERROR] line when it fails, but always return success so the setup run
+# continues with the next step. Every leaf-script command that used to end in
+# `2>>"$ERROR_LOG_FILE" || true` goes through this wrapper instead, so a
+# failure is visible in the log (and to the CI error-log check) without
+# aborting the script.
+run_safe() {
+    if "$@" 2>>"$ERROR_LOG_FILE"; then
+        return 0
+    fi
+    log_error "Command failed: $*"
+    return 0
+}
+
 ensure_directory() {
     local dir="$1"
     mkdir -p "$dir" 2>>"$ERROR_LOG_FILE" || true
@@ -76,4 +90,4 @@ download_file_safe() {
 }
 
 export SCRIPT_DIR SCRIPTS_DIR PROJECT_ROOT ERROR_LOG_FILE
-export -f log_error ensure_directory copy_file_safe copy_directory_safe download_file_safe
+export -f log_error run_safe ensure_directory copy_file_safe copy_directory_safe download_file_safe
