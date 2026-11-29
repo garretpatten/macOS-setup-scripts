@@ -100,6 +100,9 @@ jobs:
           # - brew cannot quit the auto-launched zoom app (no Apple Events
           #   permission); the install itself succeeds and is verified by
           #   the brew list check below.
+          # libreoffice is tolerated separately: when documentfoundation
+          # re-uploads a stable DMG, the cask's sha256 goes stale until
+          # Homebrew bumps it, and the failure self-heals.
           ERROR_LOG="setup_errors.log"
           if [[ -f "$ERROR_LOG" && -s "$ERROR_LOG" ]]; then
               FILTERED_LOG=$(mktemp)
@@ -108,6 +111,7 @@ jobs:
                   | grep -v 'Command failed: colima start' \
                   | grep -v 'Command failed: .*socketfilterproxy' \
                   | grep -v 'Command failed: brew install --cask zoom' \
+                  | grep -v 'brew install --cask libreoffice' \
                   | grep -v '^[[:space:]]*$' >"$FILTERED_LOG" || true
 
               if [[ -s "$FILTERED_LOG" ]]; then
@@ -117,6 +121,10 @@ jobs:
                   # the cause visible without re-running.
                   grep -B 8 '\[ERROR\] Command failed' "$ERROR_LOG" \
                       | tail -n 200 || true
+                  # Checksum-mismatch and disable errors name the failing
+                  # cask directly.
+                  grep -E 'different checksum|failed|disabled|SHA-256' \
+                      "$ERROR_LOG" | tail -n 40 || true
                   rm -f "$FILTERED_LOG"
                   exit 1
               fi
