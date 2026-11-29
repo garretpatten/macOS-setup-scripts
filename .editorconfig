@@ -14,6 +14,13 @@ insert_final_newline = true
 # Shell (shfmt): the repo's established style is 4-space indent with binary
 # operators at end of line — both are shfmt/EditorConfig defaults given these
 # keys; CI runs bare `shfmt -d`.
+#
+# The shared quality gate also shfmts the extensionless test stubs, so give
+# them the same style explicitly.
+[tests/stubs/*]
+indent_style = space
+indent_size = 4
+
 [*.sh]
 indent_style = space
 indent_size = 4

@@ -158,6 +158,8 @@ Collect paths you changed:
 ```bash
 mapfile -t MD_FILES < <(git diff --name-only --diff-filter=ACMR "${BASE_REF}"...HEAD | grep -E '\.(md|markdown)$' || true)
 mapfile -t SH_FILES < <(git diff --name-only --diff-filter=ACMR "${BASE_REF}"...HEAD | grep -E '\.(sh|bash|zsh)$' || true)
+# CI also shfmts changed extensionless files with a shell shebang (test stubs).
+mapfile -t SH_STUBS < <(git diff --name-only --diff-filter=ACMR "${BASE_REF}"...HEAD | grep -E '^tests/stubs/' || true)
 mapfile -t YAML_FILES < <(git diff --name-only --diff-filter=ACMR "${BASE_REF}"...HEAD | grep -E '\.(yml|yaml)$' || true)
 mapfile -t PRETTIER_FILES < <(git diff --name-only --diff-filter=ACMR "${BASE_REF}"...HEAD | grep -E '\.(js|jsx|ts|tsx|json|css|scss|md|yml|yaml)$' || true)
 ```
@@ -178,14 +180,15 @@ Then run (skip a tool when its file list is empty):
 [[ ${#PRETTIER_FILES[@]} -gt 0 ]] && npx prettier --no-error-on-unmatched-pattern --write "${PRETTIER_FILES[@]}"
 
 # ShellCheck
-[[ ${#SH_FILES[@]} -gt 0 ]] && shellcheck "${SH_FILES[@]}"
+[[ ${#SH_FILES[@]} -gt 0 ]] && shellcheck "${SH_FILES[@]}" tests/stubs/*
 
-# shfmt — check (mirrors CI: bare `shfmt -d` on *.sh/*.bash/*.zsh only;
-# extensionless files such as tests/stubs/* are NOT formatted by CI)
-[[ ${#SH_FILES[@]} -gt 0 ]] && shfmt -d "${SH_FILES[@]}"
+# shfmt — check (mirrors CI: bare `shfmt -d` on *.sh/*.bash/*.zsh plus any
+# changed extensionless file with a shell shebang, e.g. tests/stubs/*; the
+# [tests/stubs/*] section in .editorconfig pins their 4-space style)
+[[ ${#SH_FILES[@]} -gt 0 || ${#SH_STUBS[@]} -gt 0 ]] && shfmt -d "${SH_FILES[@]}" "${SH_STUBS[@]}"
 
 # shfmt — write, then re-check
-[[ ${#SH_FILES[@]} -gt 0 ]] && shfmt -w "${SH_FILES[@]}" && shfmt -d "${SH_FILES[@]}"
+[[ ${#SH_FILES[@]} -gt 0 || ${#SH_STUBS[@]} -gt 0 ]] && shfmt -w "${SH_FILES[@]}" "${SH_STUBS[@]}" && shfmt -d "${SH_FILES[@]}" "${SH_STUBS[@]}"
 
 # yamllint
 [[ ${#YAML_FILES[@]} -gt 0 ]] && yamllint "${YAML_FILES[@]}"
