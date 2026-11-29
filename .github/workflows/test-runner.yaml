@@ -92,20 +92,31 @@ jobs:
           # structured "[ERROR]" line (utils.sh run_safe), and the
           # orchestrators log "[ERROR] Failed to execute ..." when a child
           # script dies. Raw child stderr in the log is not itself an error.
-          # chsh (needs the user's password) and colima start (needs a VM)
-          # can never succeed on a GitHub-hosted runner, so their failures
-          # are tolerated here.
+          # The tolerated steps cannot succeed on a GitHub-hosted runner:
+          # - chsh needs the user's password,
+          # - colima cannot start its VM,
+          # - the application firewall service is unavailable to
+          #   socketfilterproxy,
+          # - brew cannot quit the auto-launched zoom app (no Apple Events
+          #   permission); the install itself succeeds and is verified by
+          #   the brew list check below.
           ERROR_LOG="setup_errors.log"
           if [[ -f "$ERROR_LOG" && -s "$ERROR_LOG" ]]; then
               FILTERED_LOG=$(mktemp)
               grep '\[ERROR\]' "$ERROR_LOG" \
                   | grep -v -E 'Command failed: (sudo )?chsh ' \
                   | grep -v 'Command failed: colima start' \
+                  | grep -v 'Command failed: .*socketfilterproxy' \
+                  | grep -v 'Command failed: brew install --cask zoom' \
                   | grep -v '^[[:space:]]*$' >"$FILTERED_LOG" || true
 
               if [[ -s "$FILTERED_LOG" ]]; then
                   echo "❌ Errors found:"
                   cat "$FILTERED_LOG"
+                  # Raw stderr right before each structured failure, to make
+                  # the cause visible without re-running.
+                  grep -B 8 '\[ERROR\] Command failed' "$ERROR_LOG" \
+                      | tail -n 200 || true
                   rm -f "$FILTERED_LOG"
                   exit 1
               fi
@@ -120,9 +131,9 @@ jobs:
           missing=0
           for pkg in \
               ripgrep jq \
-              neovim gh visual-studio-code \
+              neovim gh visual-studio-code src-cli \
               gstreamer vlc \
-              raycast google-chrome \
+              raycast google-chrome zoom \
               nmap signal \
               tmux zsh ghostty \
               ; do

@@ -7,7 +7,8 @@ run_safe brew install --cask 1password 1password-cli
 run_safe brew install openvpn
 run_safe brew install --cask proton-pass protonvpn signal
 run_safe brew install exiftool nmap
-run_safe brew install --cask burp-suite zap
+run_safe brew install --cask burp-suite
+run_safe brew install --cask zap
 
 run_safe bash -c 'curl -fsSL https://proton.me/download/pass-cli/install.sh | bash'
 
