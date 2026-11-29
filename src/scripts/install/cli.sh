@@ -4,10 +4,10 @@
 source "$(dirname "$0")/../utils.sh"
 
 if ! command -v tldr >/dev/null 2>&1; then
-    run_safe brew install tealdeer
+    run_safe_retry brew install tealdeer
 fi
 
-run_safe brew install bat btop curl eza fastfetch fd git htop jq lazygit ripgrep vim wget \
+run_safe_retry brew install bat btop curl eza fastfetch fd git htop jq lazygit ripgrep vim wget \
     yazi ffmpeg-full sevenzip poppler fzf zoxide resvg imagemagick-full \
     whois make unzip gcc pkgconf gstreamer
 run_safe brew link ffmpeg-full imagemagick-full -f --overwrite

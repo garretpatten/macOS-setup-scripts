@@ -32,6 +32,21 @@ run_safe() {
     return 0
 }
 
+# Like run_safe, but retries the command once after a short pause. For
+# download-heavy steps (brew installs) that occasionally fail transiently on
+# flaky networks; a persistent failure still logs [ERROR] and never aborts.
+run_safe_retry() {
+    if "$@" 2>>"$ERROR_LOG_FILE"; then
+        return 0
+    fi
+    sleep 5
+    if "$@" 2>>"$ERROR_LOG_FILE"; then
+        return 0
+    fi
+    log_error "Command failed (after retry): $*"
+    return 0
+}
+
 ensure_directory() {
     local dir="$1"
     mkdir -p "$dir" 2>>"$ERROR_LOG_FILE" || true
@@ -90,4 +105,8 @@ download_file_safe() {
 }
 
 export SCRIPT_DIR SCRIPTS_DIR PROJECT_ROOT ERROR_LOG_FILE
-export -f log_error run_safe ensure_directory copy_file_safe copy_directory_safe download_file_safe
+# export -f is bash-only (zsh sources this file too and errors on it).
+if [[ -n "${BASH_VERSION:-}" ]]; then
+    export -f log_error run_safe run_safe_retry ensure_directory copy_file_safe \
+        copy_directory_safe download_file_safe
+fi

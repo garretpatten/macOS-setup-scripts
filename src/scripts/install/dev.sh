@@ -3,14 +3,14 @@
 # shellcheck source=../utils.sh
 source "$(dirname "$0")/../utils.sh"
 
-run_safe brew install node python@3.12 ruby go colima docker docker-compose gh neovim podman \
+run_safe_retry brew install node python@3.12 ruby go colima docker docker-compose gh neovim podman \
     semgrep shellcheck tree-sitter tree-sitter-cli angular-cli \
     bash-language-server lua-language-server pyright typescript-language-server yaml-language-server \
     php composer lua luarocks openjdk julia containerd lazydocker
-run_safe brew install --cask ollama postman visual-studio-code
+run_safe_retry brew install --cask ollama postman visual-studio-code
 # The sourcegraph/app tap and the homebrew-core src-cli formula are gone;
 # sourcegraph/src-cli/src-cli is Sourcegraph's documented tap.
-run_safe brew install sourcegraph/src-cli/src-cli
+run_safe_retry brew install sourcegraph/src-cli/src-cli
 
 if [[ ! -e /Library/Java/JavaVirtualMachines/openjdk.jdk ]]; then
     run_safe sudo ln -sfn "$(brew --prefix openjdk)/libexec/openjdk.jdk" /Library/Java/JavaVirtualMachines/openjdk.jdk

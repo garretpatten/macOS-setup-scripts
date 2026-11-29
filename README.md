@@ -199,6 +199,7 @@ Adjust `config/system-config.sh` if you prefer stricter security (for example ke
 
 - `log_error` — stderr plus append to `setup_errors.log`
 - `run_safe` — run a best-effort command: stderr goes to `setup_errors.log`, a failure logs an `[ERROR]` line but never stops the run
+- `run_safe_retry` — `run_safe` with one retry after a short pause, for download-heavy brew steps that can fail transiently on flaky networks
 - `ensure_directory` — `mkdir -p` with errors logged
 - `copy_file_safe` / `copy_directory_safe` — copy only when source exists and destination is missing
 - `download_file_safe` — `curl` with timeouts and validation

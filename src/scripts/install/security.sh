@@ -3,12 +3,15 @@
 # shellcheck source=../utils.sh
 source "$(dirname "$0")/../utils.sh"
 
-run_safe brew install --cask 1password 1password-cli
-run_safe brew install openvpn
-run_safe brew install --cask proton-pass protonvpn signal
-run_safe brew install exiftool nmap
-run_safe brew install --cask burp-suite
-run_safe brew install --cask zap
+run_safe_retry brew install --cask 1password 1password-cli
+run_safe_retry brew install openvpn
+run_safe_retry brew install --cask proton-pass protonvpn signal
+run_safe_retry brew install exiftool nmap
+run_safe_retry brew install --cask burp-suite
+# The zap cask (Zed Attack Proxy) was disabled upstream on 2026-09-01 — it
+# does not pass the macOS Gatekeeper check, so brew refuses to install it.
+# Re-add a direct download from https://github.com/zaproxy/zaproxy/releases
+# if the cask is not resurrected.
 
 run_safe bash -c 'curl -fsSL https://proton.me/download/pass-cli/install.sh | bash'
 
