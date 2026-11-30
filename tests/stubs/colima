@@ -1,0 +1,9 @@
+#!/bin/bash
+# Fake colima for unit tests: records the call, then always fails so
+# run_safe logs "Command failed: colima start" hermetically. Local machines
+# may have a real colima installed (and already running, which would make
+# the start succeed and break that expectation); CI runners simply lack it.
+
+echo "colima $*" >>"${STUB_CALL_LOG:-/dev/null}"
+echo "colima stub: refusing to start a VM in unit tests" >&2
+exit 1

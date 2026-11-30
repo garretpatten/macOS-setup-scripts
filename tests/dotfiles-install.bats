@@ -140,7 +140,8 @@ teardown() {
     run link_dotfile_file "home/.zshrc" "~/.zshrc"
     assert_success
     assert_symlink_to "$HOME/Projects/dotfiles/home/.zshrc" "$HOME/.zshrc"
-    assert_equal "$(find "$HOME" -maxdepth 1 -name '.zshrc*' | wc -l)" 1
+    # tr: BSD wc pads its count with leading spaces (macOS); GNU wc does not.
+    assert_equal "$(find "$HOME" -maxdepth 1 -name '.zshrc*' | wc -l | tr -d '[:space:]')" 1
 }
 
 # --- link_dotfiles_xdg_config_dirs -------------------------------------------
@@ -235,6 +236,13 @@ teardown() {
 }
 
 @test "link_ghostty_hybrid writes a real dir with an entry and themes link" {
+    # The entry includes the per-OS variant, so expect the one this host
+    # would generate (CI's bats runner is Linux; local runs may be macOS).
+    local variant
+    case "$(uname -s)" in
+    Darwin) variant=macos.conf ;;
+    *) variant=linux.conf ;;
+    esac
     run link_ghostty_hybrid
     assert_success
     assert_dir_exists "$XDG_CONFIG_HOME/ghostty"
@@ -242,7 +250,7 @@ teardown() {
     assert_file_contains "$XDG_CONFIG_HOME/ghostty/config" \
         "config-file = $HOME/Projects/dotfiles/config/ghostty/base.conf"
     assert_file_contains "$XDG_CONFIG_HOME/ghostty/config" \
-        "config-file = $HOME/Projects/dotfiles/config/ghostty/linux.conf"
+        "config-file = $HOME/Projects/dotfiles/config/ghostty/$variant"
     assert_symlink_to "$HOME/Projects/dotfiles/config/ghostty/themes" "$XDG_CONFIG_HOME/ghostty/themes"
 }
 
