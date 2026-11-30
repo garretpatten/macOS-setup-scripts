@@ -170,6 +170,8 @@ seed_dev_stubs() {
     assert_file_contains "$STUB_CALL_LOG" "^brew install --cask proton-pass protonvpn signal$"
     assert_file_contains "$STUB_CALL_LOG" "^brew install exiftool nmap$"
     assert_file_contains "$STUB_CALL_LOG" "^brew install --cask burp-suite$"
+    assert_file_contains "$STUB_CALL_LOG" \
+        "^curl -fsSL https://proton.me/download/pass-cli/install.sh$"
     assert_file_empty "$FIXTURE_ERROR_LOG"
 }
 
@@ -239,5 +241,6 @@ seed_dev_stubs() {
     assert_line "brew install exiftool nmap"
     assert_line "brew install --cask burp-suite"
     refute_line --regexp 'proton-pass|protonvpn|signal'
+    refute_line --regexp 'pass-cli'
     assert_file_empty "$FIXTURE_ERROR_LOG"
 }
