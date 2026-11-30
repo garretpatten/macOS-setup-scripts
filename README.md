@@ -131,7 +131,7 @@ macOS-setup-scripts/
 │   ├── scripts/
 │   │   ├── utils.sh           # Paths, logging, safe copy/download helpers
 │   │   ├── lib/
-│   │   │   ├── dotfiles-install.sh  # Clone resolution, XDG symlinks, hybrids, home links
+│   │   │   ├── dotfiles-install.sh  # Clone resolution, XDG symlinks, hybrids, home links, work gates
 │   │   │   └── projects.sh         # Clone all garretpatten repos via system-scripts clone-all.sh
 │   │   ├── master.sh          # Full run: installs + config (interleaved; see below)
 │   │   ├── run-install.sh     # Install bundle only (--ci skips pre-install)
@@ -318,7 +318,7 @@ Creates `~/Books`, `~/Games`, `~/Hacking`, `~/Projects`; removes empty `~/Templa
 
 #### Dotfiles (`config/dotfiles.sh`)
 
-Dotfiles live once, as a standalone clone at **`~/Projects/dotfiles`** (cloned on demand by `master.sh` / `run-config.sh`). `config/dotfiles.sh` symlinks each clone **`config/<app>/`** tree into **`~/.config/`**, keeps real dirs with linked entries for the **`opencode`** (runtime writes) and **`ghostty`** (generated per-OS entry) hybrids, links/copies home files from `config/dotfiles.manifest`, backs up a stale **`~/.tmux.conf`** shim, and — on interactive runs — asks whether to create the **`~/.machine_work`** work-machine flag (CI never creates it)
+Dotfiles live once, as a standalone clone at **`~/Projects/dotfiles`** (cloned on demand by `master.sh` / `run-config.sh`). `config/dotfiles.sh` symlinks each clone **`config/<app>/`** tree into **`~/.config/`**, keeps real dirs with linked entries for the **`opencode`** (runtime writes) and **`ghostty`** (generated per-OS entry) hybrids, links/copies home files from `config/dotfiles.manifest`, backs up a stale **`~/.tmux.conf`** shim, and — on interactive runs — asks whether to create the **`~/.machine_work`** work-machine flag (CI never creates it). On work machines the pass also links the **`opencode.work.jsonc`** and **`home/.npmrc.work`** variants instead of the personal files, links opencode skills per-entry so machine-local work skills survive, and never links the clone's **`githooks`** (MDM/company tooling deploys and owns hooks there)
 
 #### Development (`config/dev.sh`)
 
@@ -326,7 +326,7 @@ Runs `config/dotfiles.sh`, seeds global Git settings when `~/.gitconfig` is abse
 
 #### Config validation (`config/validate-config.sh`)
 
-Asserts the dotfiles tier model (Tier-1 `~/.config` symlinks, the `opencode`/`ghostty` hybrid entries, home-file links — all resolving into the `~/Projects/dotfiles` clone) and the 7-day package supply-chain cooldown configs (npm, pip, uv, cargo) present in the clone, declared in `config/dotfiles.manifest`, and provisioned into `$HOME`. Exits non-zero and logs to `setup_errors.log` when anything is missing
+Asserts the dotfiles tier model (Tier-1 `~/.config` symlinks, the `opencode`/`ghostty` hybrid entries, home-file links — all resolving into the `~/Projects/dotfiles` clone) and the 7-day package supply-chain cooldown configs (npm, pip, uv, cargo) present in the clone, declared in `config/dotfiles.manifest`, and provisioned into `$HOME` — accepting the work-machine targets (work npmrc/opencode variants, per-entry opencode skills, no githooks link) where **`~/.machine_work`** exists. Exits non-zero and logs to `setup_errors.log` when anything is missing
 
 #### Shell and terminal (`config/shell.sh`)
 
@@ -361,7 +361,7 @@ tail -n 50 setup_errors.log
 - **Hybrid apps**: **`opencode`** keeps a real **`~/.config/opencode/`** with `AGENTS.md`, `commands`, `opencode.jsonc`, `skills`, and `cli.json` linked into the clone (a whole-dir symlink would leak OpenCode's runtime writes back into the clone). **`ghostty`** keeps a real dir with a generated entry that `config-file`-includes the clone's `base.conf` plus `macos.conf` on Darwin (`linux.conf` elsewhere) and a `themes` symlink — Ghostty has no conditional includes, so per-OS selection happens at provision time.
 - **Home files link, not copy**: `config/dotfiles.manifest` **`link`** entries (`~/.zshrc`, `~/.zshenv`, `~/.vimrc`, `~/.npmrc`, `~/.cargo/config.toml`) symlink into the clone so pulls flow straight through; an existing non-link destination is backed up as `<dest>.dotfiles-bak-<ts>`. **`file`** entries stay copy-if-missing (`~/.bashrc`, `~/.bundle/config`, VS Code settings). **Never symlink the whole `.cargo` tree** — rustup owns `~/.cargo/bin`, `env`, and the registry.
 - **Package supply-chain cooldowns**: the dotfiles clone carries 7-day publish-age cooldowns for npm (`home/.npmrc`), pip (`config/pip/pip.conf`), uv (`config/uv/uv.toml`), and cargo (`home/.cargo/config.toml`). pip and uv arrive via the XDG symlink pass; npm and cargo are per-file manifest links. `config/validate-config.sh` asserts all of this (symlink-aware) after provisioning.
-- **Work machines**: `home/.zshrc` sources the synced `config/zsh/work.zsh` layer only where **`~/.machine_work`** exists. Provisioning asks once on interactive runs (default: not a work machine) and refreshes an existing flag without asking; CI and other non-interactive runs never create it. Secrets stay in `~/.local_extras`, never in the clone. The install side consumes the same flag through `src/scripts/lib/machine.sh` to skip personal apps at install time.
+- **Work machines**: `home/.zshrc` sources the synced `config/zsh/work.zsh` layer only where **`~/.machine_work`** exists. Provisioning asks once on interactive runs (default: not a work machine) and refreshes an existing flag without asking; CI and other non-interactive runs never create it. The same flag gates the link pass: **`opencode.work.jsonc`** links as `~/.config/opencode/opencode.jsonc`, **`home/.npmrc.work`** links as `~/.npmrc` (manifest `link-personal`/`link-work` kinds), opencode skills link per-entry into a real `~/.config/opencode/skills/` so machine-local work skills survive, and the clone's **`config/githooks`** is never linked — MDM/company tooling deploys and owns hooks on work machines. The install side consumes the same flag through `src/scripts/lib/machine.sh` to skip personal apps at install time. Secrets stay in `~/.local_extras`, never in the clone.
 - **tmux**: tmux reads **`~/.config/tmux/tmux.conf`** via the XDG symlink pass; a stale **`~/.tmux.conf`** shim is backed up out of the way so it cannot shadow the real config.
 - **Upstream workflow**: after pulling the `~/Projects/dotfiles` clone, run **`npm run config`** (or `master.sh`) to reconcile links on this machine.
 

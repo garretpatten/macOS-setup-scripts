@@ -140,7 +140,8 @@ teardown() {
     run link_dotfile_file "home/.zshrc" "~/.zshrc"
     assert_success
     assert_symlink_to "$HOME/Projects/dotfiles/home/.zshrc" "$HOME/.zshrc"
-    assert_equal "$(find "$HOME" -maxdepth 1 -name '.zshrc*' | wc -l)" 1
+    # tr: BSD wc pads its count with leading spaces (macOS); GNU wc does not.
+    assert_equal "$(find "$HOME" -maxdepth 1 -name '.zshrc*' | wc -l | tr -d '[:space:]')" 1
 }
 
 # --- link_dotfiles_xdg_config_dirs -------------------------------------------
@@ -198,6 +199,20 @@ teardown() {
     assert_dir_not_exists "$XDG_CONFIG_HOME/pip"
 }
 
+@test "link_dotfiles_xdg_config_dirs links githooks on personal machines" {
+    run link_dotfiles_xdg_config_dirs
+    assert_success
+    assert_symlink_to "$HOME/Projects/dotfiles/config/githooks" "$XDG_CONFIG_HOME/githooks"
+}
+
+@test "link_dotfiles_xdg_config_dirs skips githooks on work machines" {
+    touch "$HOME/.machine_work"
+    run link_dotfiles_xdg_config_dirs
+    assert_success
+    assert_not_exists "$XDG_CONFIG_HOME/githooks"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/pip" "$XDG_CONFIG_HOME/pip"
+}
+
 # --- hybrids -----------------------------------------------------------------
 
 @test "link_opencode_hybrid links config entries into a real dir" {
@@ -221,6 +236,13 @@ teardown() {
 }
 
 @test "link_ghostty_hybrid writes a real dir with an entry and themes link" {
+    # The entry includes the per-OS variant, so expect the one this host
+    # would generate (CI's bats runner is Linux; local runs may be macOS).
+    local variant
+    case "$(uname -s)" in
+    Darwin) variant=macos.conf ;;
+    *) variant=linux.conf ;;
+    esac
     run link_ghostty_hybrid
     assert_success
     assert_dir_exists "$XDG_CONFIG_HOME/ghostty"
@@ -228,7 +250,7 @@ teardown() {
     assert_file_contains "$XDG_CONFIG_HOME/ghostty/config" \
         "config-file = $HOME/Projects/dotfiles/config/ghostty/base.conf"
     assert_file_contains "$XDG_CONFIG_HOME/ghostty/config" \
-        "config-file = $HOME/Projects/dotfiles/config/ghostty/linux.conf"
+        "config-file = $HOME/Projects/dotfiles/config/ghostty/$variant"
     assert_symlink_to "$HOME/Projects/dotfiles/config/ghostty/themes" "$XDG_CONFIG_HOME/ghostty/themes"
 }
 
@@ -239,6 +261,49 @@ teardown() {
     assert_success
     assert_dir_exists "$XDG_CONFIG_HOME/ghostty"
     assert_file_exists "$XDG_CONFIG_HOME/ghostty/config"
+}
+
+@test "link_opencode_hybrid links the work variant on work machines" {
+    touch "$HOME/.machine_work"
+    run link_opencode_hybrid
+    assert_success
+    assert_symlink_to "$HOME/Projects/dotfiles/config/opencode/opencode.work.jsonc" \
+        "$XDG_CONFIG_HOME/opencode/opencode.jsonc"
+}
+
+@test "link_opencode_hybrid skips opencode.jsonc on a work machine without the variant" {
+    touch "$HOME/.machine_work"
+    rm "$HOME/Projects/dotfiles/config/opencode/opencode.work.jsonc"
+    run --separate-stderr link_opencode_hybrid
+    assert_success
+    assert_not_exists "$XDG_CONFIG_HOME/opencode/opencode.jsonc"
+}
+
+@test "link_opencode_hybrid links skills per-entry on work machines" {
+    touch "$HOME/.machine_work"
+    mkdir -p "$XDG_CONFIG_HOME/opencode/skills/work-local-skill"
+    printf 'local skill\n' >"$XDG_CONFIG_HOME/opencode/skills/work-local-skill/SKILL.md"
+    run link_opencode_hybrid
+    assert_success
+    # The machine-local skill survives and each clone skill links per-entry;
+    # skills stays a real directory, not a whole-dir symlink.
+    assert_file_exists "$XDG_CONFIG_HOME/opencode/skills/work-local-skill/SKILL.md"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/opencode/skills/test.txt" \
+        "$XDG_CONFIG_HOME/opencode/skills/test.txt"
+    run readlink "$XDG_CONFIG_HOME/opencode/skills"
+    assert_failure
+}
+
+@test "link_opencode_hybrid replaces a whole-dir skills symlink on work machines" {
+    touch "$HOME/.machine_work"
+    mkdir -p "$XDG_CONFIG_HOME/opencode"
+    ln -s "$HOME/Projects/dotfiles/config/opencode/skills" "$XDG_CONFIG_HOME/opencode/skills"
+    run link_opencode_hybrid
+    assert_success
+    run readlink "$XDG_CONFIG_HOME/opencode/skills"
+    assert_failure
+    assert_symlink_to "$HOME/Projects/dotfiles/config/opencode/skills/test.txt" \
+        "$XDG_CONFIG_HOME/opencode/skills/test.txt"
 }
 
 # --- remove_tmux_shim --------------------------------------------------------
@@ -338,4 +403,29 @@ MANIFEST
 
     run install_dotfiles_from_manifest "$manifest"
     assert_failure
+}
+
+@test "install_dotfiles_from_manifest applies link-personal only off work machines" {
+    local manifest="$SANDBOX/dotfiles.manifest"
+    cat >"$manifest" <<'MANIFEST'
+link-personal home/.npmrc ~/.npmrc
+link-work home/.npmrc.work ~/.npmrc
+MANIFEST
+
+    run install_dotfiles_from_manifest "$manifest"
+    assert_success
+    assert_symlink_to "$HOME/Projects/dotfiles/home/.npmrc" "$HOME/.npmrc"
+}
+
+@test "install_dotfiles_from_manifest applies link-work only on work machines" {
+    touch "$HOME/.machine_work"
+    local manifest="$SANDBOX/dotfiles.manifest"
+    cat >"$manifest" <<'MANIFEST'
+link-personal home/.npmrc ~/.npmrc
+link-work home/.npmrc.work ~/.npmrc
+MANIFEST
+
+    run install_dotfiles_from_manifest "$manifest"
+    assert_success
+    assert_symlink_to "$HOME/Projects/dotfiles/home/.npmrc.work" "$HOME/.npmrc"
 }

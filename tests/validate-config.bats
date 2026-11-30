@@ -22,6 +22,8 @@ setup() {
     cp "$REAL_SCRIPTS_DIR/utils.sh" "$FIXTURE_SCRIPTS_DIR/utils.sh"
     cp "$REAL_SCRIPTS_DIR/lib/dotfiles-install.sh" \
         "$FIXTURE_SCRIPTS_DIR/lib/dotfiles-install.sh"
+    cp "$REAL_SCRIPTS_DIR/lib/machine.sh" \
+        "$FIXTURE_SCRIPTS_DIR/lib/machine.sh"
     cp "$REAL_SCRIPTS_DIR/config/validate-config.sh" \
         "$FIXTURE_SCRIPTS_DIR/config/validate-config.sh"
     cp "$REAL_SCRIPTS_DIR/config/dotfiles.manifest" \
@@ -169,7 +171,7 @@ run_validate() {
 
 @test "reports every gap in one run" {
     rm "$HOME/Projects/dotfiles/config/pip/pip.conf"
-    grep -v '^link home/.npmrc ' \
+    grep -v '^link-personal home/.npmrc ' \
         "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest" >"$SANDBOX/manifest.tmp"
     mv "$SANDBOX/manifest.tmp" "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest"
     rm "$HOME/.vimrc"
@@ -178,9 +180,40 @@ run_validate() {
     assert_file_contains "$FIXTURE_ERROR_LOG" \
         "\[ERROR\] pip cooldown config in the dotfiles clone is missing"
     assert_file_contains "$FIXTURE_ERROR_LOG" \
-        "\[ERROR\] config/dotfiles.manifest does not link home/.npmrc$"
+        "\[ERROR\] config/dotfiles.manifest does not link-personal home/.npmrc$"
     assert_file_contains "$FIXTURE_ERROR_LOG" \
         "\[ERROR\] vimrc (~/.vimrc) is missing"
     assert_file_contains "$FIXTURE_ERROR_LOG" \
         "\[ERROR\] Dotfiles tier and cooldown validation failed (5 check(s))$"
+}
+
+@test "passes in work-machine mode with variant links" {
+    touch "$HOME/.machine_work"
+    # Re-provision in work mode: githooks must not be linked, the npmrc and
+    # opencode work variants apply, and skills links per-entry.
+    rm "$XDG_CONFIG_HOME/githooks"
+    link_dotfiles_xdg_config_dirs
+    link_opencode_hybrid
+    link_ghostty_hybrid
+    install_dotfiles_from_manifest "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest"
+    run_validate
+    assert_success
+    assert_file_empty "$FIXTURE_ERROR_LOG"
+}
+
+@test "fails on a work machine when githooks are linked" {
+    touch "$HOME/.machine_work"
+    run_validate
+    assert_failure
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "githooks must stay machine-local on work machines"
+}
+
+@test "fails on a work machine when opencode.jsonc links the personal variant" {
+    touch "$HOME/.machine_work"
+    rm "$XDG_CONFIG_HOME/githooks"
+    run_validate
+    assert_failure
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "work machine opencode.jsonc must link the work variant"
 }

@@ -1,11 +1,13 @@
 #!/bin/bash
 
-# Machine-kind helpers for the install scripts. The ~/.machine_work flag file
-# (offered on interactive runs by the dotfiles phase) marks a work machine:
-# personal apps are then skipped at install time. The flag file is the single
-# source of truth — no CLI or environment override — and the gate applies at
-# install time only: pre-existing apps are never uninstalled, so idempotent
-# re-runs stay safe.
+# Machine-kind helpers shared by the install scripts and the dotfiles
+# provisioning library (lib/dotfiles-install.sh sources this file). The
+# ~/.machine_work flag file (offered on interactive runs by the dotfiles
+# phase) marks a work machine: personal apps are then skipped at install
+# time, and dotfiles provisioning links the work-machine config variants.
+# The flag file is the single source of truth — no CLI or environment
+# override — and the install gate never uninstalls pre-existing apps, so
+# idempotent re-runs stay safe.
 
 # Homebrew package names that are not installed on work machines (personal
 # apps; licensing/policy). Install scripts pass each package individually

@@ -57,6 +57,8 @@ build_scripts_fixture() {
         "$FIXTURE_SCRIPTS_DIR/"
     cp "$REAL_SCRIPTS_DIR/lib/dotfiles-install.sh" \
         "$FIXTURE_SCRIPTS_DIR/lib/dotfiles-install.sh"
+    cp "$REAL_SCRIPTS_DIR/lib/machine.sh" \
+        "$FIXTURE_SCRIPTS_DIR/lib/machine.sh"
 
     local name
     for name in "${FIXTURE_INSTALL_SCRIPTS[@]}"; do

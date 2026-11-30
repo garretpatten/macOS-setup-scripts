@@ -69,8 +69,8 @@ dev_main() {
     assert_equal "$(grep -c '^git config --global' "$STUB_CALL_LOG")" 1
     assert_file_contains "$GIT_STUB_STATE" "^core.hooksPath=/custom$"
     assert_file_not_contains "$GIT_STUB_STATE" "user.email"
-    # dotfiles.sh and colima start still ran (colima is not installed in the
-    # sandbox, so its run_safe failure is logged and the run continues).
+    # dotfiles.sh and colima start still ran (the colima stub fails, so its
+    # run_safe failure is logged and the run continues).
     assert_file_contains "$CALL_LOG" "^config/dotfiles.sh$"
     assert_file_contains "$FIXTURE_ERROR_LOG" \
         "\[ERROR\] Command failed: colima start"
