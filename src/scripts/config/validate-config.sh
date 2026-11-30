@@ -9,6 +9,8 @@
 
 # shellcheck source=../utils.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../utils.sh"
+# shellcheck source=../lib/dotfiles-install.sh
+source "$(dirname "${BASH_SOURCE[0]}")/../lib/dotfiles-install.sh"
 
 FAILURES=0
 
@@ -113,8 +115,14 @@ check_cooldown_file "cargo cooldown config in the dotfiles clone" "$CLONE_ROOT/h
 check_cooldown_file "pip cooldown config in the dotfiles clone" "$CLONE_ROOT/config/pip/pip.conf" "uploaded-prior-to"
 check_cooldown_file "uv cooldown config in the dotfiles clone" "$CLONE_ROOT/config/uv/uv.toml" "exclude-newer"
 
-# Manifest entries so fresh installs provision the home-file links.
-check_manifest_entry link "home/.npmrc" "home/\.npmrc"
+# Manifest entries so fresh installs provision the home-file links. The npm
+# cooldown link is machine-typed: the personal base, or the work variant
+# (home/.npmrc.work) on ~/.machine_work machines.
+if is_work_machine; then
+    check_manifest_entry link-work "home/.npmrc.work" "home/\.npmrc\.work"
+else
+    check_manifest_entry link-personal "home/.npmrc" "home/\.npmrc"
+fi
 check_manifest_entry link "home/.cargo/config.toml" "home/\.cargo/config\.toml"
 
 # Provisioned state. ~/.cargo must be a real directory (rustup owns
@@ -133,19 +141,48 @@ check_clone_link "uv cooldown config (~/.config/uv/uv.toml)" "$XDG_CONFIG_HOME/u
 check_cooldown_file "uv cooldown config (~/.config/uv/uv.toml)" "$XDG_CONFIG_HOME/uv/uv.toml" "exclude-newer"
 
 # Tier-1: every config app except the hybrid pair resolves into the clone.
+# githooks is machine-typed: linked on personal machines, machine-local on
+# work machines (MDM/company tooling deploys and owns them there).
 for dir in "$CLONE_ROOT/config/"*/; do
     [[ -d "$dir" ]] || continue
     name="$(basename "${dir%/}")"
     if [[ "$name" == "ghostty" || "$name" == "opencode" ]]; then
         continue
     fi
+    if [[ "$name" == "githooks" ]]; then
+        if is_work_machine; then
+            if [[ -e "$XDG_CONFIG_HOME/githooks" || -L "$XDG_CONFIG_HOME/githooks" ]]; then
+                log_error "githooks must stay machine-local on work machines (MDM-owned): $XDG_CONFIG_HOME/githooks should not exist"
+                FAILURES=$((FAILURES + 1))
+            fi
+        else
+            check_clone_link "dotfiles githooks config (~/.config/githooks)" "$XDG_CONFIG_HOME/githooks"
+        fi
+        continue
+    fi
     check_clone_link "dotfiles $name config (~/.config/$name)" "$XDG_CONFIG_HOME/$name"
 done
 
-# Hybrids: real dirs with entries linked into the clone.
-for name in AGENTS.md commands opencode.jsonc skills cli.json; do
+# Hybrids: real dirs with entries linked into the clone. On work machines
+# opencode.jsonc must link the work variant, and skills keeps a real dir
+# with each clone skill linked per-entry (personal machines symlink the
+# whole skills dir).
+for name in AGENTS.md commands opencode.jsonc cli.json; do
     check_clone_link "opencode hybrid entry ($name)" "$XDG_CONFIG_HOME/opencode/$name"
 done
+if is_work_machine; then
+    if [[ "$(readlink "$XDG_CONFIG_HOME/opencode/opencode.jsonc" 2>/dev/null)" != *"config/opencode/opencode.work.jsonc" ]]; then
+        log_error "work machine opencode.jsonc must link the work variant: $XDG_CONFIG_HOME/opencode/opencode.jsonc"
+        FAILURES=$((FAILURES + 1))
+    fi
+    for entry in "$CLONE_ROOT/config/opencode/skills"/*; do
+        [[ -e "$entry" ]] || continue
+        name="$(basename "$entry")"
+        check_clone_link "opencode work skill entry ($name)" "$XDG_CONFIG_HOME/opencode/skills/$name"
+    done
+else
+    check_clone_link "opencode hybrid entry (skills)" "$XDG_CONFIG_HOME/opencode/skills"
+fi
 check_ghostty_entry
 check_clone_link "ghostty themes link" "$XDG_CONFIG_HOME/ghostty/themes"
 

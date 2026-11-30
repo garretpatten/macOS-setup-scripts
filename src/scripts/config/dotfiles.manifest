@@ -7,7 +7,10 @@
 link home/.zshrc ~/.zshrc
 link home/.zshenv ~/.zshenv
 link home/.vimrc ~/.vimrc
-link home/.npmrc ~/.npmrc
+# npm cooldown: the personal base on personal machines, the work variant
+# (corporate @ncino/* scope excluded) where ~/.machine_work exists.
+link-personal home/.npmrc ~/.npmrc
+link-work home/.npmrc.work ~/.npmrc
 link home/.cargo/config.toml ~/.cargo/config.toml
 
 # .bashrc is copy-if-missing so machines keep an existing default; the

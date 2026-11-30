@@ -34,7 +34,7 @@ metadata, CI and quality, and exceptions.
 
 - Bash automation for provisioning a development-focused macOS environment (Homebrew, dotfiles, `defaults write`, and related setup).
 - **Orchestrators**: `src/scripts/master.sh` (full run, **interleaved** install + config order), `src/scripts/run-install.sh` (packages only), `src/scripts/run-config.sh` (`defaults`, dotfiles, shell hooks). **npm**: `npm run all` / `installs` / `config` (see `package.json` and `README.md`).
-- **Shared helpers**: `src/scripts/utils.sh` — defines `SCRIPTS_DIR` (always `src/scripts/`), `PROJECT_ROOT`, and `ERROR_LOG_FILE`. **`src/scripts/lib/dotfiles-install.sh`** — `dotfiles_root`/`ensure_dotfiles_clone` (standalone clone at `~/Projects/dotfiles`, cloned on demand), XDG symlinks, the opencode/ghostty hybrids, manifest-driven home-file links/copies, and the `~/.machine_work` prompt. **`src/scripts/lib/projects.sh`** — `run_clone_all`, which clones every garretpatten repo into `~/Projects` via system-scripts `clone-all.sh`.
+- **Shared helpers**: `src/scripts/utils.sh` — defines `SCRIPTS_DIR` (always `src/scripts/`), `PROJECT_ROOT`, and `ERROR_LOG_FILE`. **`src/scripts/lib/dotfiles-install.sh`** — `dotfiles_root`/`ensure_dotfiles_clone` (standalone clone at `~/Projects/dotfiles`, cloned on demand), XDG symlinks, the opencode/ghostty hybrids, manifest-driven home-file links/copies, the `~/.machine_work` prompt, and the work-machine gates (`is_work_machine`): work variant links for opencode/npmrc, per-entry opencode skills, and no githooks link where the flag exists. **`src/scripts/lib/projects.sh`** — `run_clone_all`, which clones every garretpatten repo into `~/Projects` via system-scripts `clone-all.sh`.
 - Dotfiles are consumed read-only from the standalone clone at **`~/Projects/dotfiles`** (never a nested copy inside this repository). **`install/*.sh`** installs packages; **`config/*.sh`** applies `defaults`, dotfiles, Git identity, `chsh`, etc. **`config/dotfiles.sh`** symlinks clone **`config/<app>/`** trees into **`~/.config`** (real dirs with linked entries for the `opencode`/`ghostty` hybrids), links home files from **`config/dotfiles.manifest`** `link` entries (copies `file` entries), retires a stale `~/.tmux.conf` shim, and prompts for the `~/.machine_work` work gate. **`config/dev.sh`** invokes dotfiles setup plus Git identity and Colima.
 - User-facing docs: `README.md`.
 - CI on pull requests:
@@ -76,7 +76,12 @@ The `~/.machine_work` flag (work-machine gate for the synced
 `config/zsh/work.zsh` layer) is created only by an interactive prompt in the
 dotfiles phase: an existing flag is refreshed, a missing one asks (default:
 not a work machine), and CI or any non-interactive run never creates it.
-Nothing ever removes it.
+Nothing ever removes it. The same flag gates the link pass: the clone's
+`config/githooks` is never linked (MDM/company tooling deploys and owns
+hooks on work machines), `config/opencode/opencode.work.jsonc` links as
+`~/.config/opencode/opencode.jsonc`, `home/.npmrc.work` links as `~/.npmrc`
+(manifest `link-personal`/`link-work` kinds), and opencode skills link
+per-entry so machine-local work skills survive.
 
 ## Shell script conventions
 

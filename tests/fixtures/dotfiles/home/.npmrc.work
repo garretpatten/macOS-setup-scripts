@@ -1,0 +1,3 @@
+allow-remote=all
+min-release-age=7
+min-release-age-exclude[]=@ncino/*

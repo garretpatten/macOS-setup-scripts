@@ -1,0 +1,3 @@
+#!/bin/bash
+# Fixture pre-commit hook (mirrors config/githooks in the real clone).
+exit 0

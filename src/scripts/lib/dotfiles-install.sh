@@ -16,6 +16,16 @@ expand_home_path() {
     fi
 }
 
+# is_work_machine = true on machines carrying the ~/.machine_work flag (the
+# same gate home/.zshrc applies to config/zsh/work.zsh). Provisioning
+# diverges on work machines: the clone's githooks are never linked (MDM or
+# company tooling deploys and owns them), the opencode/npmrc work variants
+# are linked instead of the personal files, and opencode skills link
+# per-entry so machine-local work skills survive.
+is_work_machine() {
+    [[ -f "$HOME/.machine_work" ]]
+}
+
 # dotfiles_root = resolve the checkout that $HOME symlinks must point at: a
 # proper clone of the dotfiles repository at ~/Projects/dotfiles. A missing
 # clone is created from the canonical repository URL. Overrides are for
@@ -98,6 +108,11 @@ link_dotfiles_xdg_config_dirs() {
     for dir in "$config_dir/"*/; do
         [[ -d "$dir" ]] || continue
         name="$(basename "${dir%/}")"
+        # Work machines: hooks are deployed and owned by MDM/company tooling;
+        # never link the clone's githooks there.
+        if [[ "$name" == "githooks" ]] && is_work_machine; then
+            continue
+        fi
         skip=0
         for excluded in "${XDG_LINK_SKIP_DIRS[@]}"; do
             if [[ "$name" == "$excluded" ]]; then
@@ -130,8 +145,13 @@ link_dotfiles_xdg_config_dirs() {
 # opencode writes runtime state (cli.json updates, package files) into its
 # config dir, so the dir stays real and only config entries link into the
 # clone. A whole-dir symlink from an earlier layout is removed first.
+# Work machines (~/.machine_work) link the opencode.work.jsonc variant as
+# opencode.jsonc (never falling back to the personal config when the variant
+# is missing) and keep a real skills dir with each clone skill linked
+# per-entry, so machine-local work skills survive; personal machines symlink
+# the whole skills dir.
 link_opencode_hybrid() {
-    local root xdg name src target failed=0
+    local root xdg name src target entry failed=0
     root="$(dotfiles_root)" || return 1
     xdg="${XDG_CONFIG_HOME:-$HOME/.config}"
 
@@ -139,8 +159,16 @@ link_opencode_hybrid() {
         rm "$xdg/opencode"
     fi
     mkdir -p "$xdg/opencode"
-    for name in AGENTS.md commands opencode.jsonc skills cli.json; do
+    for name in AGENTS.md commands opencode.jsonc cli.json; do
         src="$root/config/opencode/$name"
+        if [[ "$name" == "opencode.jsonc" ]] && is_work_machine; then
+            if [[ -e "$root/config/opencode/opencode.work.jsonc" ]]; then
+                src="$root/config/opencode/opencode.work.jsonc"
+            else
+                echo "WARN: work machine without $root/config/opencode/opencode.work.jsonc; leaving $xdg/opencode/opencode.jsonc untouched" >&2
+                continue
+            fi
+        fi
         target="$xdg/opencode/$name"
         if [[ ! -e "$src" ]]; then
             echo "WARN: missing $src; skipping" >&2
@@ -154,6 +182,38 @@ link_opencode_hybrid() {
         fi
         ln -sfn "$src" "$target" || failed=1
     done
+
+    if is_work_machine; then
+        # Real skills dir: machine-local work skills stay put and each clone
+        # skill links in individually.
+        if [[ -L "$xdg/opencode/skills" ]]; then
+            rm "$xdg/opencode/skills"
+        fi
+        mkdir -p "$xdg/opencode/skills"
+        for entry in "$root/config/opencode/skills"/*; do
+            [[ -e "$entry" ]] || continue
+            name="$(basename "$entry")"
+            target="$xdg/opencode/skills/$name"
+            if [[ -L "$target" && "$(readlink "$target")" == "$entry" ]]; then
+                continue
+            fi
+            if [[ -e "$target" && ! -L "$target" ]]; then
+                mv "$target" "${target}.dotfiles-bak-$(date +%Y%m%d%H%M%S)"
+            fi
+            ln -sfn "$entry" "$target" || failed=1
+        done
+    else
+        src="$root/config/opencode/skills"
+        target="$xdg/opencode/skills"
+        if [[ ! -e "$src" ]]; then
+            echo "WARN: missing $src; skipping" >&2
+        elif [[ ! (-L "$target" && "$(readlink "$target")" == "$src") ]]; then
+            if [[ -e "$target" && ! -L "$target" ]]; then
+                mv "$target" "${target}.dotfiles-bak-$(date +%Y%m%d%H%M%S)"
+            fi
+            ln -sfn "$src" "$target" || failed=1
+        fi
+    fi
     return "$failed"
 }
 
@@ -246,6 +306,16 @@ install_dotfiles_from_manifest() {
             ;;
         link)
             link_dotfile_file "$arg1" "$arg2" || failed=1
+            ;;
+        link-personal)
+            if ! is_work_machine; then
+                link_dotfile_file "$arg1" "$arg2" || failed=1
+            fi
+            ;;
+        link-work)
+            if is_work_machine; then
+                link_dotfile_file "$arg1" "$arg2" || failed=1
+            fi
             ;;
         esac
     done <"$manifest"
