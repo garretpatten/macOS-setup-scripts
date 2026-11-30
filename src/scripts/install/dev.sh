@@ -40,7 +40,10 @@ fi
 # ~/Projects by delegating to git-scripts/clone-all.sh from system-scripts,
 # bootstrapped on demand, so this repo never maintains a repository list.
 # The wrapper pins GITHUB_USERNAME so provisioning never blocks on a
-# prompt; an exported GITHUB_TOKEN unlocks private repositories.
+# prompt; an exported GITHUB_TOKEN unlocks private repositories. Best-effort
+# like the other installs: clone-all logs per-repo failures itself, so a
+# failed run (hosted runners have no credentials for private repos) is
+# reported without aborting the rest of provisioning.
 # shellcheck source=../lib/projects.sh
 source "$(dirname "$0")/../lib/projects.sh"
-run_clone_all
+run_safe run_clone_all

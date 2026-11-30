@@ -232,7 +232,7 @@ npm test
 On push/PR to `master`, **Test Runner** (`.github/workflows/test-runner.yaml`) runs both layers:
 
 - `unit-tests` (ubuntu-latest): ShellCheck on `tests/`, then `bats tests/`.
-- `test` (macos-latest, `needs: unit-tests`): `bash src/scripts/master.sh --ci`. That skips `install/pre-install.sh` to avoid long Xcode/OS update steps; the workflow fails the job on any `[ERROR]` line in `setup_errors.log` (except steps impossible on a runner: `chsh`, `colima start`) and verifies a per-category package sample. Docs-only and `.github`-only diffs skip the workflow via `paths-ignore`.
+- `test` (macos-latest, `needs: unit-tests`): `bash src/scripts/master.sh --ci`. That skips `install/pre-install.sh` to avoid long Xcode/OS update steps; the workflow fails the job on any `[ERROR]` line in `setup_errors.log` (except steps impossible on a runner: `chsh`, `colima start`, `run_clone_all` — hosted runners have no credentials for private repositories) and verifies a per-category package sample. Docs-only and `.github`-only diffs skip the workflow via `paths-ignore`.
 
 Layout:
 
