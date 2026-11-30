@@ -89,7 +89,7 @@ Homebrew formulas and casks, system-wide defaults, and repeatability you can tru
 
 ### Work machines
 
-A machine is treated as a work machine when **`~/.machine_work`** exists (the dotfiles phase offers to create it on interactive runs; see [Dotfiles integration notes](#dotfiles-integration-notes)). On a work machine, `src/scripts/lib/machine.sh`'s central skip list (`brave-browser`, `duckduckgo`, `spotify`, `balenaetcher`, `google-gemini`, `notion`, `proton-drive`, `proton-mail`, `raycast`, `postman`, `proton-pass`, `protonvpn`, `signal`) is filtered out of the `brew install` lines in `install/media.sh`, `install/productivity.sh`, `install/dev.sh`, and `install/security.sh`, and each skipped app logs a plain `Skipping <app> (work machine)` line. Skipped apps are never uninstalled, and a machine without the flag file installs everything as before.
+A machine is treated as a work machine when **`~/.machine_work`** exists (the dotfiles phase offers to create it on interactive runs; see [Dotfiles integration notes](#dotfiles-integration-notes)). On a work machine, `src/scripts/lib/machine.sh`'s central skip list (`brave-browser`, `duckduckgo`, `spotify`, `balenaetcher`, `google-gemini`, `notion`, `proton-drive`, `proton-mail`, `raycast`, `postman`, `proton-pass`, `protonvpn`, `signal`) is filtered out of the `brew install` lines in `install/media.sh`, `install/productivity.sh`, `install/dev.sh`, and `install/security.sh`, plus the Proton Pass CLI install script in `install/security.sh` (same `proton-pass` identifier), and each skipped app logs a plain `Skipping <app> (work machine)` line. Skipped apps are never uninstalled, and a machine without the flag file installs everything as before.
 
 ### npm scripts
 
@@ -295,7 +295,7 @@ Brave Browser, DuckDuckGo, Spotify, VLC
 
 - **Homebrew casks**: 1Password, 1Password CLI, Proton VPN, Signal, Burp Suite, OWASP ZAP
 - **Homebrew formulas**: OpenVPN, ExifTool, Nmap
-- **Also**: Proton Pass CLI (install script), clones **PayloadsAllTheThings** and **SecLists** into `~/Hacking/` (directory created if needed)
+- **Also**: Proton Pass CLI (install script; also skipped on work machines under the `proton-pass` identifier), clones **PayloadsAllTheThings** and **SecLists** into `~/Hacking/` (directory created if needed)
 
 #### Shell and terminal (`install/shell.sh`)
 

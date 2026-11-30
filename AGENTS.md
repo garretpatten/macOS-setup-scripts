@@ -85,8 +85,10 @@ owns hooks on work machines), `config/opencode/opencode.work.jsonc` links as
 per-entry so machine-local work skills survive. The install side consumes
 the same flag through `src/scripts/lib/machine.sh`: on a work machine
 `should_install_app` filters the personal apps on the central skip list out
-of the `brew install` lines (install-time only — nothing is uninstalled, and
-there is no CLI/env override), logging each skip as a plain
+of the `brew install` lines (and the Proton Pass CLI install script in
+`install/security.sh`, gated by the same `proton-pass` identifier) —
+install-time only, nothing is uninstalled, no CLI/env override — logging
+each skip as a plain
 `Skipping <app> (work machine)` line that must never carry an `[ERROR]`
 prefix, so the CI error-log judging is unaffected.
 
