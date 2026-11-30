@@ -3,11 +3,25 @@
 # shellcheck source=../utils.sh
 source "$(dirname "$0")/../utils.sh"
 
+# shellcheck source=../lib/machine.sh
+source "$(dirname "$0")/../lib/machine.sh"
+
 run_safe_retry brew install node python@3.12 ruby go colima docker docker-compose gh neovim podman \
     semgrep shellcheck tree-sitter tree-sitter-cli angular-cli \
     bash-language-server lua-language-server pyright typescript-language-server yaml-language-server \
     php composer lua luarocks openjdk julia containerd lazydocker
-run_safe_retry brew install --cask ollama postman visual-studio-code
+# Per-package work-machine gate (src/scripts/lib/machine.sh): skipped apps
+# are dropped from the brew line instead of skipping whole lines.
+dev_casks=(ollama postman visual-studio-code)
+installable=()
+for app in "${dev_casks[@]}"; do
+    if should_install_app "$app"; then
+        installable+=("$app")
+    fi
+done
+if ((${#installable[@]} > 0)); then
+    run_safe_retry brew install --cask "${installable[@]}"
+fi
 # The sourcegraph/app tap and the homebrew-core src-cli formula are gone;
 # sourcegraph/src-cli/src-cli is Sourcegraph's documented tap.
 run_safe_retry brew install sourcegraph/src-cli/src-cli

@@ -46,6 +46,7 @@ Homebrew formulas and casks, system-wide defaults, and repeatability you can tru
 - **npm entrypoints**: After `npm ci`, use `npm run installs`, `npm run config`, or `npm run all` (see [npm scripts](#npm-scripts)).
 - **Shared helpers**: `utils.sh` centralizes repo paths, `log_error`, safe copy/download helpers, and a single error log path.
 - **System defaults**: `config/system-config.sh` applies appearance, input, Finder, Dock, Spotlight, menu bar (clock/battery), Night Shift, security-related settings, and Apple Silicon–friendly `pmset` tuning (see below).
+- **Work machines**: when **`~/.machine_work`** exists (offered on interactive runs by the dotfiles phase), `src/scripts/lib/machine.sh` skips personal apps at install time — Brave Browser, DuckDuckGo, Spotify, Balena Etcher, Google Gemini, Notion, Proton Drive, Proton Mail, Raycast, Postman, Proton Pass, Proton VPN, and Signal — while keeping the dev, pentest, and work-safe tooling. Nothing is uninstalled, and there is no override: the flag file alone decides.
 - **CI**: GitHub Actions runs `master.sh --ci` on `macos-latest` (skips `install/pre-install.sh` for speed).
 
 ## Quick start
@@ -85,6 +86,10 @@ Homebrew formulas and casks, system-wide defaults, and repeatability you can tru
    npm run all
    # or: bash src/scripts/master.sh
    ```
+
+### Work machines
+
+A machine is treated as a work machine when **`~/.machine_work`** exists (the dotfiles phase offers to create it on interactive runs; see [Dotfiles integration notes](#dotfiles-integration-notes)). On a work machine, `src/scripts/lib/machine.sh`'s central skip list (`brave-browser`, `duckduckgo`, `spotify`, `balenaetcher`, `google-gemini`, `notion`, `proton-drive`, `proton-mail`, `raycast`, `postman`, `proton-pass`, `protonvpn`, `signal`) is filtered out of the `brew install` lines in `install/media.sh`, `install/productivity.sh`, `install/dev.sh`, and `install/security.sh`, and each skipped app logs a plain `Skipping <app> (work machine)` line. Skipped apps are never uninstalled, and a machine without the flag file installs everything as before.
 
 ### npm scripts
 
@@ -356,7 +361,7 @@ tail -n 50 setup_errors.log
 - **Hybrid apps**: **`opencode`** keeps a real **`~/.config/opencode/`** with `AGENTS.md`, `commands`, `opencode.jsonc`, `skills`, and `cli.json` linked into the clone (a whole-dir symlink would leak OpenCode's runtime writes back into the clone). **`ghostty`** keeps a real dir with a generated entry that `config-file`-includes the clone's `base.conf` plus `macos.conf` on Darwin (`linux.conf` elsewhere) and a `themes` symlink — Ghostty has no conditional includes, so per-OS selection happens at provision time.
 - **Home files link, not copy**: `config/dotfiles.manifest` **`link`** entries (`~/.zshrc`, `~/.zshenv`, `~/.vimrc`, `~/.npmrc`, `~/.cargo/config.toml`) symlink into the clone so pulls flow straight through; an existing non-link destination is backed up as `<dest>.dotfiles-bak-<ts>`. **`file`** entries stay copy-if-missing (`~/.bashrc`, `~/.bundle/config`, VS Code settings). **Never symlink the whole `.cargo` tree** — rustup owns `~/.cargo/bin`, `env`, and the registry.
 - **Package supply-chain cooldowns**: the dotfiles clone carries 7-day publish-age cooldowns for npm (`home/.npmrc`), pip (`config/pip/pip.conf`), uv (`config/uv/uv.toml`), and cargo (`home/.cargo/config.toml`). pip and uv arrive via the XDG symlink pass; npm and cargo are per-file manifest links. `config/validate-config.sh` asserts all of this (symlink-aware) after provisioning.
-- **Work machines**: `home/.zshrc` sources the synced `config/zsh/work.zsh` layer only where **`~/.machine_work`** exists. Provisioning asks once on interactive runs (default: not a work machine) and refreshes an existing flag without asking; CI and other non-interactive runs never create it. Secrets stay in `~/.local_extras`, never in the clone.
+- **Work machines**: `home/.zshrc` sources the synced `config/zsh/work.zsh` layer only where **`~/.machine_work`** exists. Provisioning asks once on interactive runs (default: not a work machine) and refreshes an existing flag without asking; CI and other non-interactive runs never create it. Secrets stay in `~/.local_extras`, never in the clone. The install side consumes the same flag through `src/scripts/lib/machine.sh` to skip personal apps at install time.
 - **tmux**: tmux reads **`~/.config/tmux/tmux.conf`** via the XDG symlink pass; a stale **`~/.tmux.conf`** shim is backed up out of the way so it cannot shadow the real config.
 - **Upstream workflow**: after pulling the `~/Projects/dotfiles` clone, run **`npm run config`** (or `master.sh`) to reconcile links on this machine.
 
