@@ -121,6 +121,32 @@ master_run() {
     assert_line --index 13 config/completion.sh
 }
 
+@test "main --ci with the work-machine flag still runs every install and config step" {
+    # Gating happens inside the leaf scripts (lib/machine.sh); the flag file
+    # alone must not change the orchestration.
+    touch "$HOME/.machine_work"
+    run master_main --ci
+    assert_success
+
+    run cat "$CALL_LOG"
+    assert_output "$(printf '%s\n' \
+        config/system-config.sh \
+        config/organizeHome.sh \
+        install/cli.sh \
+        install/media.sh \
+        install/productivity.sh \
+        install/dev.sh \
+        config/dev.sh \
+        config/validate-config.sh \
+        install/security.sh \
+        install/shell.sh \
+        install/post-install.sh \
+        config/shell.sh \
+        config/tmux-plugins.sh \
+        config/completion.sh)"
+    assert_file_empty "$FIXTURE_ERROR_LOG"
+}
+
 @test "run() failure path writes to the error log" {
     run master_run "$FIXTURE_SCRIPTS_DIR/install/missing.sh"
     assert_success

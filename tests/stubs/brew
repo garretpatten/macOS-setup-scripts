@@ -1,0 +1,11 @@
+#!/bin/bash
+# Fake brew for unit tests. Records its arguments in $STUB_CALL_LOG and
+# succeeds; `brew --prefix FORMULA` prints a stable fake prefix so scripts
+# deriving paths from it still get a usable string.
+
+echo "brew $*" >>"${STUB_CALL_LOG:-/dev/null}"
+
+if [[ "$1" == "--prefix" ]]; then
+    echo "/opt/homebrew"
+fi
+exit 0

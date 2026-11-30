@@ -3,9 +3,23 @@
 # shellcheck source=../utils.sh
 source "$(dirname "$0")/../utils.sh"
 
+# shellcheck source=../lib/machine.sh
+source "$(dirname "$0")/../lib/machine.sh"
+
 run_safe_retry brew install --cask 1password 1password-cli
 run_safe_retry brew install openvpn
-run_safe_retry brew install --cask proton-pass protonvpn signal
+# Per-package work-machine gate (src/scripts/lib/machine.sh): skipped apps
+# are dropped from the brew line instead of skipping whole lines.
+consumer_casks=(proton-pass protonvpn signal)
+installable=()
+for app in "${consumer_casks[@]}"; do
+    if should_install_app "$app"; then
+        installable+=("$app")
+    fi
+done
+if ((${#installable[@]} > 0)); then
+    run_safe_retry brew install --cask "${installable[@]}"
+fi
 run_safe_retry brew install exiftool nmap
 run_safe_retry brew install --cask burp-suite
 # The zap cask (Zed Attack Proxy) was disabled upstream on 2026-09-01 — it
