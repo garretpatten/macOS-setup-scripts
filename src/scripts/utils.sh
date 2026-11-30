@@ -18,6 +18,35 @@ log_error() {
     echo "[$timestamp] [ERROR] $message" >>"$ERROR_LOG_FILE"
 }
 
+# Run a best-effort command: append its stderr to the error log and record an
+# [ERROR] line when it fails, but always return success so the setup run
+# continues with the next step. Every leaf-script command that used to end in
+# `2>>"$ERROR_LOG_FILE" || true` goes through this wrapper instead, so a
+# failure is visible in the log (and to the CI error-log check) without
+# aborting the script.
+run_safe() {
+    if "$@" 2>>"$ERROR_LOG_FILE"; then
+        return 0
+    fi
+    log_error "Command failed: $*"
+    return 0
+}
+
+# Like run_safe, but retries the command once after a short pause. For
+# download-heavy steps (brew installs) that occasionally fail transiently on
+# flaky networks; a persistent failure still logs [ERROR] and never aborts.
+run_safe_retry() {
+    if "$@" 2>>"$ERROR_LOG_FILE"; then
+        return 0
+    fi
+    sleep 5
+    if "$@" 2>>"$ERROR_LOG_FILE"; then
+        return 0
+    fi
+    log_error "Command failed (after retry): $*"
+    return 0
+}
+
 ensure_directory() {
     local dir="$1"
     mkdir -p "$dir" 2>>"$ERROR_LOG_FILE" || true
@@ -76,4 +105,8 @@ download_file_safe() {
 }
 
 export SCRIPT_DIR SCRIPTS_DIR PROJECT_ROOT ERROR_LOG_FILE
-export -f log_error ensure_directory copy_file_safe copy_directory_safe download_file_safe
+# export -f is bash-only (zsh sources this file too and errors on it).
+if [[ -n "${BASH_VERSION:-}" ]]; then
+    export -f log_error run_safe run_safe_retry ensure_directory copy_file_safe \
+        copy_directory_safe download_file_safe
+fi

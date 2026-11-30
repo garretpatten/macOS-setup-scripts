@@ -1,0 +1,35 @@
+#!/bin/bash
+# Fake git for unit tests. Records its arguments in $STUB_CALL_LOG and keeps
+# a tiny `config --global` state file so scripts can branch on keys they have
+# (not) set. A clone creates its destination directory (plus an executable
+# `tpm` entrypoint for tpm clones) to simulate success.
+#
+# Environment:
+#   GIT_STUB_STATE      state file holding "<key>=<value>" lines
+#                       (default: $SANDBOX/git-config.state)
+#   GIT_STUB_CLONE_FAIL when set (to anything), clones fail
+
+echo "git $*" >>"${STUB_CALL_LOG:-/dev/null}"
+
+if [[ "$1" == clone ]]; then
+    dest="${*: -1}"
+    if [[ -n "${GIT_STUB_CLONE_FAIL:-}" ]]; then
+        echo "git: fatal: unable to access '$dest'" >&2
+        exit 128
+    fi
+    mkdir -p "$dest"
+    printf '#!/bin/bash\n' >"$dest/tpm"
+    chmod +x "$dest/tpm"
+    exit 0
+fi
+
+if [[ "$1" == config && "$2" == --global ]]; then
+    state="${GIT_STUB_STATE:-${SANDBOX:-/tmp}/git-config.state}"
+    touch "$state"
+    if [[ $# -ge 4 ]]; then
+        printf '%s\n' "$3=$4" >>"$state"
+    fi
+    # A read (`git config --global <key>`) exits 1 unless the key is set,
+    # mirroring real git's "key unknown" behavior.
+    grep -q "^$3=" "$state"
+fi

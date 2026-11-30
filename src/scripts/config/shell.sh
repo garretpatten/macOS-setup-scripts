@@ -3,5 +3,8 @@
 # shellcheck source=../utils.sh
 source "$(dirname "$0")/../utils.sh"
 
-chsh -s "$(command -v zsh)" 2>>"$ERROR_LOG_FILE" || true
-sudo chsh -s "$(command -v zsh)" 2>>"$ERROR_LOG_FILE" || true
+# On a real Mac a chsh failure means the login shell was not changed, so it
+# must surface as an error; the CI error-log check tolerates it because chsh
+# can never succeed non-interactively on a GitHub-hosted runner.
+run_safe chsh -s "$(command -v zsh)"
+run_safe sudo chsh -s "$(command -v zsh)"

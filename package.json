@@ -2,7 +2,11 @@
   "scripts": {
     "installs": "bash src/scripts/run-install.sh",
     "config": "bash src/scripts/run-config.sh",
-    "all": "bash src/scripts/master.sh"
+    "all": "bash src/scripts/master.sh",
+    "test": "bats tests/"
+  },
+  "engines": {
+    "npm": ">=11.10.0"
   },
   "devDependencies": {
     "prettier": "^3.6.2"

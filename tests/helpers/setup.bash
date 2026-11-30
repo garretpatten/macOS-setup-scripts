@@ -31,7 +31,7 @@ common_setup() {
     export PATH="$TESTS_DIR/stubs:$PATH"
     export STUB_CALL_LOG="$SANDBOX/stub-calls.log"
     export CALL_LOG="$SANDBOX/child-calls.log"
-    unset FIXTURE_FAIL CURL_STUB_MODE CURL_STUB_BODY
+    unset FIXTURE_FAIL CURL_STUB_MODE CURL_STUB_BODY GIT_STUB_STATE GIT_STUB_CLONE_FAIL
 }
 
 common_teardown() {
@@ -52,6 +52,7 @@ build_scripts_fixture() {
     mkdir -p "$FIXTURE_SCRIPTS_DIR/install" "$FIXTURE_SCRIPTS_DIR/config"
     cp "$REAL_SCRIPTS_DIR/utils.sh" \
         "$REAL_SCRIPTS_DIR/run-install.sh" \
+        "$REAL_SCRIPTS_DIR/run-config.sh" \
         "$REAL_SCRIPTS_DIR/master.sh" \
         "$FIXTURE_SCRIPTS_DIR/"
 

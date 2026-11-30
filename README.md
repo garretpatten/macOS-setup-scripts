@@ -198,11 +198,11 @@ Adjust `config/system-config.sh` if you prefer stricter security (for example ke
 ## Helpers (`utils.sh`)
 
 - `log_error` — stderr plus append to `setup_errors.log`
+- `run_safe` — run a best-effort command: stderr goes to `setup_errors.log`, a failure logs an `[ERROR]` line but never stops the run
+- `run_safe_retry` — `run_safe` with one retry after a short pause, for download-heavy brew steps that can fail transiently on flaky networks
 - `ensure_directory` — `mkdir -p` with errors logged
 - `copy_file_safe` / `copy_directory_safe` — copy only when source exists and destination is missing
 - `download_file_safe` — `curl` with timeouts and validation
-
-Scripts append command errors with `2>>"$ERROR_LOG_FILE" || true` where appropriate so a single failure does not stop the whole run.
 
 ## Logging
 
@@ -212,16 +212,23 @@ Scripts append command errors with `2>>"$ERROR_LOG_FILE" || true` where appropri
 
 Tests come in two layers:
 
-- **Unit tests** (`tests/*.bats`, [bats-core](https://github.com/bats-core/bats-core)): fast, pure Bash and filesystem checks for `utils.sh` helpers and the `run-install.sh` / `master.sh` orchestration (step order, `--ci`, error logging). Each test runs in a `mktemp -d` sandbox with `HOME` pointed into it, fake `curl`/`zsh` binaries from `tests/stubs/`, and a sandbox `src/scripts` tree whose child scripts only record that they ran. Nothing touches Homebrew or `defaults`, so they run on Linux or macOS.
-- **End-to-end** (`master.sh --ci` on `macos-latest`): the full provisioning run, which is the only coverage for the leaf `install/*.sh` and `config/*.sh` scripts and their macOS side effects.
+- **Unit tests** (`tests/*.bats`, [bats-core](https://github.com/bats-core/bats-core)): fast, pure Bash and filesystem checks for `utils.sh` helpers, `lib/dotfiles-install.sh`, and the `run-install.sh` / `run-config.sh` / `master.sh` orchestration (step order, `--ci`, error logging), plus the leaf `config/dev.sh`, `config/tmux-plugins.sh`, and `config/system-config.sh` logic with fake `git`/`defaults`/`sudo`/`pmset` binaries. Each test runs in a `mktemp -d` sandbox with `HOME` pointed into it, fake `curl`/`zsh` binaries from `tests/stubs/`, and a sandbox `src/scripts` tree whose child scripts only record that they ran. Nothing touches Homebrew or `defaults`, so they run on Linux or macOS.
+- **End-to-end** (`master.sh --ci` on `macos-latest`): the full provisioning run, which is the only coverage for the `brew`/`defaults` side effects; the workflow judges the run from the structured `[ERROR]` lines in `setup_errors.log` and checks a per-category sample of installed packages.
 
-Run the unit tests locally:
+Run the unit tests locally (`npm test`, or `bats tests/` directly):
 
 ```bash
+# macOS
 brew install bats-core
 brew tap bats-core/bats-core
 brew install bats-support bats-assert bats-file
 bats tests/
+```
+
+```bash
+# Debian/Ubuntu (bats, bats-file, bats-assert, bats-support packages)
+sudo apt-get install bats bats-file bats-assert bats-support
+npm test
 ```
 
 `tests/helpers/setup.bash` looks for the helper libraries in `$BATS_LIB_PATH`, `/usr/lib`, `/usr/local/lib`, and `/opt/homebrew/lib`.
@@ -229,18 +236,23 @@ bats tests/
 On push/PR to `master`, **Test Runner** (`.github/workflows/test-runner.yaml`) runs both layers:
 
 - `unit-tests` (ubuntu-latest): ShellCheck on `tests/`, then `bats tests/`.
-- `test` (macos-latest): `bash src/scripts/master.sh --ci`. That skips `install/pre-install.sh` to avoid long Xcode/OS update steps; the workflow checks `setup_errors.log` for real failures.
+- `test` (macos-latest, `needs: unit-tests`): `bash src/scripts/master.sh --ci`. That skips `install/pre-install.sh` to avoid long Xcode/OS update steps; the workflow fails the job on any `[ERROR]` line in `setup_errors.log` (except steps impossible on a runner: `chsh`, `colima start`) and verifies a per-category package sample. Docs-only and `.github`-only diffs skip the workflow via `paths-ignore`.
 
 Layout:
 
 ```text
 tests/
-├── utils.bats          # utils.sh helpers
-├── run-install.bats    # run-install.sh (--ci, order, error log)
-├── master.bats         # master.sh orchestration
-├── helpers/setup.bash  # sandbox setup, fixture tree builder
-├── stubs/              # fake curl and zsh
-└── fixtures/           # recording child script, sample files
+├── utils.bats             # utils.sh helpers
+├── dotfiles-install.bats  # lib/dotfiles-install.sh (symlinks, manifest)
+├── run-install.bats       # run-install.sh (--ci, order, error log)
+├── run-config.bats        # run-config.sh (order, OS guard, error log)
+├── master.bats            # master.sh orchestration
+├── dev-config.bats        # config/dev.sh (git config branching)
+├── tmux-plugins.bats      # config/tmux-plugins.sh (plugin parsing)
+├── system-config.bats     # config/system-config.sh (defaults writes)
+├── helpers/setup.bash     # sandbox setup, fixture tree builder
+├── stubs/                 # fake curl, zsh, git, sudo, defaults, pmset
+└── fixtures/              # recording child script, sample files
 ```
 
 ## What gets installed and configured

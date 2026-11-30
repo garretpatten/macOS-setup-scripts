@@ -1,23 +1,34 @@
 #!/bin/bash
 
+# Git identity, hooks, and Colima configuration (depends on install/dev.sh).
+
 # shellcheck source=../utils.sh
-source "$(dirname "$0")/../utils.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/../utils.sh"
 
-bash "$(dirname "$0")/dotfiles.sh" 2>>"$ERROR_LOG_FILE" || log_error "Failed to execute config/dotfiles.sh"
+main() {
+    bash "$(dirname "${BASH_SOURCE[0]}")/dotfiles.sh" 2>>"$ERROR_LOG_FILE" || log_error "Failed to execute config/dotfiles.sh"
 
-# Shared Git pre-commit hook (symlinked by dotfiles.sh)
-if ! git config --global core.hooksPath >/dev/null 2>&1; then
-    git config --global core.hooksPath "$HOME/.config/githooks" 2>>"$ERROR_LOG_FILE" || true
+    # Shared Git pre-commit hook (symlinked by dotfiles.sh)
+    if ! git config --global core.hooksPath >/dev/null 2>&1; then
+        run_safe git config --global core.hooksPath "$HOME/.config/githooks"
+    fi
+
+    if [[ ! -f "$HOME/.gitconfig" ]]; then
+        run_safe git config --global credential.helper store
+        run_safe git config --global http.postBuffer 157286400
+        run_safe git config --global pack.window 1
+        run_safe git config --global user.email 'garret.patten@proton.me'
+        run_safe git config --global user.name 'Garret Patten'
+        run_safe git config --global pull.rebase false
+        run_safe git config --global init.defaultBranch main
+    fi
+
+    # colima cannot start its VM on CI runners; the CI error-log check
+    # tolerates that case.
+    run_safe colima start
+}
+
+# Only run when executed directly, so tests can source this file safely.
+if [[ "${BASH_SOURCE[0]}" == "$0" ]]; then
+    main "$@"
 fi
-
-if [[ ! -f "$HOME/.gitconfig" ]]; then
-    git config --global credential.helper store 2>>"$ERROR_LOG_FILE" || true
-    git config --global http.postBuffer 157286400 2>>"$ERROR_LOG_FILE" || true
-    git config --global pack.window 1 2>>"$ERROR_LOG_FILE" || true
-    git config --global user.email 'garret.patten@proton.me' 2>>"$ERROR_LOG_FILE" || true
-    git config --global user.name 'Garret Patten' 2>>"$ERROR_LOG_FILE" || true
-    git config --global pull.rebase false 2>>"$ERROR_LOG_FILE" || true
-    git config --global init.defaultBranch main 2>>"$ERROR_LOG_FILE" || true
-fi
-
-colima start 2>>"$ERROR_LOG_FILE" || true
