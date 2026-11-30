@@ -103,6 +103,24 @@ master_run() {
     assert_line --index 13 config/completion.sh
 }
 
+@test "main --ci ensures the dotfiles clone before config steps" {
+    run master_main --ci
+    assert_success
+    assert_dir_exists "$HOME/Projects/dotfiles"
+    assert_file_exists "$HOME/.dotfiles_path"
+    assert_file_contains "$HOME/.dotfiles_path" "$HOME/Projects/dotfiles"
+}
+
+@test "a failed dotfiles clone is logged and the run continues" {
+    export GIT_STUB_CLONE_FAIL=1
+    run master_main --ci
+    assert_success
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] Failed to ensure the dotfiles clone at ~/Projects/dotfiles"
+    run cat "$CALL_LOG"
+    assert_line --index 13 config/completion.sh
+}
+
 @test "run() failure path writes to the error log" {
     run master_run "$FIXTURE_SCRIPTS_DIR/install/missing.sh"
     assert_success

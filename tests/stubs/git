@@ -18,6 +18,22 @@ if [[ "$1" == clone ]]; then
         exit 128
     fi
     mkdir -p "$dest"
+    # A local seed directory carries its files into the clone so tests can
+    # assert content; remote-style URLs clone as an empty tree (plus the tpm
+    # entrypoint below, which tpm-clone assertions rely on).
+    src=""
+    for arg in "${@:2:$(($# - 2))}"; do
+        case "$arg" in
+        -*) ;;
+        *)
+            src="$arg"
+            break
+            ;;
+        esac
+    done
+    if [[ -n "$src" && -d "$src" ]]; then
+        cp -a "$src/." "$dest/"
+    fi
     printf '#!/bin/bash\n' >"$dest/tpm"
     chmod +x "$dest/tpm"
     exit 0

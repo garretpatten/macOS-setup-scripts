@@ -54,6 +54,27 @@ teardown() {
     assert_equal "$(grep -c '^zsh ' "$STUB_CALL_LOG")" 1
 }
 
+@test "main ensures the dotfiles clone before config steps" {
+    OSTYPE="darwin23"
+    run main
+    assert_success
+    assert_dir_exists "$HOME/Projects/dotfiles"
+    assert_file_exists "$HOME/.dotfiles_path"
+    assert_file_contains "$HOME/.dotfiles_path" "$HOME/Projects/dotfiles"
+}
+
+@test "a failed dotfiles clone is logged and the run continues" {
+    OSTYPE="darwin23"
+    export GIT_STUB_CLONE_FAIL=1
+    run --separate-stderr main
+    assert_success
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] Failed to ensure the dotfiles clone at ~/Projects/dotfiles"
+    run cat "$CALL_LOG"
+    assert_line --index 0 config/system-config.sh
+    assert_line --index 6 config/completion.sh
+}
+
 @test "main ignores unrelated arguments" {
     OSTYPE="darwin23"
     run main --verbose

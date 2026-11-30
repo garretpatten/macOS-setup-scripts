@@ -34,8 +34,8 @@ metadata, CI and quality, and exceptions.
 
 - Bash automation for provisioning a development-focused macOS environment (Homebrew, dotfiles, `defaults write`, and related setup).
 - **Orchestrators**: `src/scripts/master.sh` (full run, **interleaved** install + config order), `src/scripts/run-install.sh` (packages only), `src/scripts/run-config.sh` (`defaults`, dotfiles, shell hooks). **npm**: `npm run all` / `installs` / `config` (see `package.json` and `README.md`).
-- **Shared helpers**: `src/scripts/utils.sh` — defines `SCRIPTS_DIR` (always `src/scripts/`), `PROJECT_ROOT`, and `ERROR_LOG_FILE`. **`src/scripts/lib/dotfiles-install.sh`** — XDG config symlinks and manifest-driven home file copies.
-- Dotfiles live in the `src/dotfiles/` git submodule (do not edit unless the task explicitly requires submodule changes). **`install/*.sh`** installs packages; **`config/*.sh`** applies `defaults`, dotfiles, Git identity, `chsh`, etc. **`config/dotfiles.sh`** symlinks all **`src/dotfiles/config/`** trees into **`~/.config`** and copies home files from **`config/dotfiles.manifest`**. **`config/dev.sh`** invokes dotfiles setup plus Git identity and Colima.
+- **Shared helpers**: `src/scripts/utils.sh` — defines `SCRIPTS_DIR` (always `src/scripts/`), `PROJECT_ROOT`, and `ERROR_LOG_FILE`. **`src/scripts/lib/dotfiles-install.sh`** — `dotfiles_root`/`ensure_dotfiles_clone` (standalone clone at `~/Projects/dotfiles`, cloned on demand), XDG symlinks, the opencode/ghostty hybrids, manifest-driven home-file links/copies, and the `~/.machine_work` prompt. **`src/scripts/lib/projects.sh`** — `run_clone_all`, which clones every garretpatten repo into `~/Projects` via system-scripts `clone-all.sh`.
+- Dotfiles are consumed read-only from the standalone clone at **`~/Projects/dotfiles`** (never a nested copy inside this repository). **`install/*.sh`** installs packages; **`config/*.sh`** applies `defaults`, dotfiles, Git identity, `chsh`, etc. **`config/dotfiles.sh`** symlinks clone **`config/<app>/`** trees into **`~/.config`** (real dirs with linked entries for the `opencode`/`ghostty` hybrids), links home files from **`config/dotfiles.manifest`** `link` entries (copies `file` entries), retires a stale `~/.tmux.conf` shim, and prompts for the `~/.machine_work` work gate. **`config/dev.sh`** invokes dotfiles setup plus Git identity and Colima.
 - User-facing docs: `README.md`.
 - CI on pull requests:
   - **Quality Checks** (`.github/workflows/quality-checks.yaml`) — markdownlint, Prettier, ShellCheck, yamllint via [garretpatten/quality-checks](https://github.com/garretpatten/quality-checks).
@@ -47,28 +47,36 @@ metadata, CI and quality, and exceptions.
 ```text
 src/scripts/
   utils.sh, master.sh, run-install.sh, run-config.sh
-  lib/                # dotfiles-install.sh (XDG symlinks, manifest copies)
+  lib/                # dotfiles-install.sh (clone resolution, symlinks,
+                      # hybrids, machine flag), projects.sh (clone-all)
   install/            # Homebrew, external installers, clones (per category)
   config/             # defaults write, dotfiles, shell tweaks, completion banner
-src/dotfiles/         # Submodule — separate repo; excluded from root Prettier runs
 src/assets/           # Static assets (e.g. apple.txt)
 tests/                # bats unit tests, helpers/, stubs/, fixtures/
 .github/workflows/    # GitHub Actions
 ```
 
-## Dotfiles submodule
+## Dotfiles standalone clone
 
-`src/dotfiles/` is a **Git submodule** pinned to a commit of
-[garretpatten/dotfiles](https://github.com/garretpatten/dotfiles).
-Never edit files inside `src/dotfiles/` directly in this repository.
+Machines keep one persistent clone of
+[garretpatten/dotfiles](https://github.com/garretpatten/dotfiles) at
+**`~/Projects/dotfiles`**; configuration symlinks and home-file links point
+into it, and `dotfiles_root()` clones it on demand from the canonical URL.
+`~/.config` symlinks and home links must target that clone — **never** a
+nested copy of the dotfiles files inside this repository. `master.sh` and
+`run-config.sh` call `ensure_dotfiles_clone` before any config step (it also
+inits the clone's pinned submodules and records the path in
+`~/.dotfiles_path` for `home/.zshrc`).
 
-If a dotfiles change is needed:
+If a dotfiles change is needed, land it in the `dotfiles` repository, pull the
+clone on the machine, and re-run `npm run config` — provisioning never edits
+inside the clone.
 
-1. Make the change in the `dotfiles` repository and push it.
-2. In this repository, update the submodule:
-   `cd src/dotfiles && git pull origin master && cd ../..`
-3. Commit the submodule pointer change:
-   `git add src/dotfiles && git commit -m "Bump dotfiles submodule"`
+The `~/.machine_work` flag (work-machine gate for the synced
+`config/zsh/work.zsh` layer) is created only by an interactive prompt in the
+dotfiles phase: an existing flag is refreshed, a missing one asks (default:
+not a work machine), and CI or any non-interactive run never creates it.
+Nothing ever removes it.
 
 ## Shell script conventions
 
@@ -94,7 +102,7 @@ If a dotfiles change is needed:
 | Tool              | Config                                      | Notes                                            |
 | ----------------- | ------------------------------------------- | ------------------------------------------------ |
 | markdownlint-cli2 | `.markdownlint.yaml`, `.markdownlintignore` | MD013 (line length) is off                       |
-| Prettier          | `.prettierrc`, `.prettierignore`            | `src/dotfiles/` is ignored at repo root          |
+| Prettier          | `.prettierrc`, `.prettierignore`            | Build/tooling output is ignored at repo root     |
 | ShellCheck        | `.shellcheckrc`                             | `external-sources=true`, `source-path=SCRIPTDIR` |
 | shfmt             | `.editorconfig`                             | Reads EditorConfig; 4-space shell indent         |
 | yamllint          | `.yamllint`                                 | Line length max 80; `document-start` disabled    |
@@ -225,7 +233,7 @@ shfmt -d src/scripts/*.sh \
 yamllint .github .yamllint .markdownlint.yaml
 ```
 
-Prettier honors `.prettierignore` (including `src/dotfiles/`). Yamllint loads `.yamllint` from the current directory.
+Prettier honors `.prettierignore`. Yamllint loads `.yamllint` from the current directory.
 
 ## Typical validation order
 
@@ -242,13 +250,15 @@ Prettier honors `.prettierignore` (including `src/dotfiles/`). Yamllint loads `.
 - [ ] `shfmt -d` passed on all changed `*.sh`/`*.bash`/`*.zsh` files (style pinned by `.editorconfig`)
 - [ ] `yamllint` passed on all changed YAML files
 - [ ] No unrelated files were reformatted or lint-fixed outside the task scope
+- [ ] Dotfiles changes land in the standalone clone (or upstream in the
+      `dotfiles` repository), never as a nested copy here
 - [ ] If a linter could not be run, that fact is called out explicitly in the summary
 
 ## Commits and pull requests
 
 - Create commits only when the user asks.
 - Pull requests are validated by **Quality Checks** and **Test Runner**; local runs above should match CI behavior for the four linters.
-- Do not modify `src/dotfiles/` unless the task requires it; submodule changes have their own workflow in that repository.
+- Dotfiles changes land in the `dotfiles` repository (or the machine's `~/Projects/dotfiles` clone), never as a nested copy here; provisioning edits belong in `src/scripts/config/`.
 
 ## GitHub Actions
 

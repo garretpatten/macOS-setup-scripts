@@ -12,7 +12,7 @@ Use [GitHub Issues](https://github.com/garretpatten/macOS-setup-scripts/issues) 
 
 - Branch from **`master`**, focused scope per PR.
 - Keep installs idempotent (skip work if Homebrew packages, dirs, or targets already satisfy the goal).
-- **Dotfiles submodule**: substantive configs belong upstream in **`src/dotfiles`** unless the provisioning scripts own one-off machine behavior — submodule bumps must be explicit. Never edit files inside `src/dotfiles/` directly in this repository.
+- **Dotfiles**: substantive configs belong upstream in the [dotfiles](https://github.com/garretpatten/dotfiles) repository unless the provisioning scripts own one-off machine behavior. Machines consume the standalone clone at **`~/Projects/dotfiles`** (cloned on demand); **never** land a nested copy of the dotfiles files in this repository.
 
 ### Checks (from repo root)
 

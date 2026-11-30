@@ -1,9 +1,11 @@
 #!/bin/bash
 
-# Assert the 7-day package supply-chain cooldown configs (garretpatten/dotfiles#51)
-# are present: sources in the pinned src/dotfiles submodule, manifest entries so
-# fresh installs provision them, and the provisioned copies in $HOME with the
-# cooldown keys active. Reports every gap before exiting non-zero.
+# Assert the dotfiles tier model and the 7-day package supply-chain cooldown
+# configs (garretpatten/dotfiles#51): sources in the standalone
+# ~/Projects/dotfiles clone, manifest entries so fresh installs provision
+# them, and the provisioned symlinks and copies in $HOME resolving into that
+# clone (Tier-1 dirs, the opencode/ghostty hybrids, home-file links). Reports
+# every gap before exiting non-zero.
 
 # shellcheck source=../utils.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../utils.sh"
@@ -26,42 +28,140 @@ check_cooldown_file() {
     fi
 }
 
-# The manifest rel_src is matched as an escaped regex after the "file" kind column.
-check_manifest_copy() {
-    local rel_src="$1" pattern="$2"
+# The manifest entry is matched as an escaped regex after the kind column.
+check_manifest_entry() {
+    local kind="$1" rel_src="$2" pattern="$3"
 
-    if ! grep -Eq "^file[[:space:]]+${pattern}[[:space:]]" "$MANIFEST_FILE"; then
-        log_error "config/dotfiles.manifest does not copy $rel_src"
+    if ! grep -Eq "^${kind}[[:space:]]+${pattern}[[:space:]]" "$MANIFEST_FILE"; then
+        log_error "config/dotfiles.manifest does not $kind $rel_src"
         FAILURES=$((FAILURES + 1))
     fi
 }
 
-DOTFILES_DIR="$PROJECT_ROOT/src/dotfiles"
+# Assert a path exists and resolves (through any symlink chain) into the
+# dotfiles clone — Tier-1 dirs, hybrid entries, and home links.
+check_clone_link() {
+    local description="$1" path="$2"
+    local resolved
+
+    if [[ ! -e "$path" && ! -L "$path" ]]; then
+        log_error "$description is missing: $path"
+        FAILURES=$((FAILURES + 1))
+        return 0
+    fi
+    resolved="$(readlink -f "$path" 2>/dev/null)"
+    if [[ -z "$resolved" || "$resolved" != "$CLONE_ROOT"* ]]; then
+        log_error "$description does not resolve into the dotfiles clone: $path"
+        FAILURES=$((FAILURES + 1))
+    fi
+}
+
+# Standalone dotfiles clone: ~/.dotfiles_path when provisioning wrote it,
+# else the canonical ~/Projects/dotfiles.
+clone_root() {
+    local root
+    if [[ -r "$HOME/.dotfiles_path" ]]; then
+        root="$(tr -d '[:space:]' <"$HOME/.dotfiles_path")"
+        if [[ -n "$root" ]]; then
+            printf '%s' "$root"
+            return 0
+        fi
+    fi
+    printf '%s' "$HOME/Projects/dotfiles"
+}
+
+# The ghostty entry is generated at provision time; assert it contains
+# exactly the clone base plus the OS variant and nothing else.
+check_ghostty_entry() {
+    local entry="$XDG_CONFIG_HOME/ghostty/config"
+    local expected
+
+    if [[ ! -f "$entry" ]]; then
+        log_error "ghostty entry is missing: $entry"
+        FAILURES=$((FAILURES + 1))
+        return 0
+    fi
+    expected="$(printf 'config-file = %s/config/ghostty/base.conf\nconfig-file = %s/config/ghostty/%s\n' \
+        "$CLONE_ROOT" "$CLONE_ROOT" "$GHOSTTY_VARIANT")"
+    if [[ "$(cat "$entry")" != "$expected" ]]; then
+        log_error "ghostty entry does not config-file-include base.conf + $GHOSTTY_VARIANT: $entry"
+        FAILURES=$((FAILURES + 1))
+    fi
+}
+
+CLONE_ROOT="$(clone_root)"
 MANIFEST_FILE="$SCRIPT_DIR/config/dotfiles.manifest"
 XDG_CONFIG_HOME="${XDG_CONFIG_HOME:-$HOME/.config}"
 
-# Sources in the pinned src/dotfiles submodule.
-check_cooldown_file "npm cooldown config in src/dotfiles" "$DOTFILES_DIR/home/.npmrc" "min-release-age"
-check_cooldown_file "cargo cooldown config in src/dotfiles" "$DOTFILES_DIR/home/.cargo/config.toml" "global-min-publish-age"
-check_cooldown_file "pip cooldown config in src/dotfiles" "$DOTFILES_DIR/config/pip/pip.conf" "uploaded-prior-to"
-check_cooldown_file "uv cooldown config in src/dotfiles" "$DOTFILES_DIR/config/uv/uv.toml" "exclude-newer"
+case "$(uname -s)" in
+Darwin) GHOSTTY_VARIANT=macos.conf ;;
+*) GHOSTTY_VARIANT=linux.conf ;;
+esac
 
-# Manifest entries so fresh installs provision the home-file copies.
-check_manifest_copy "home/.npmrc" "home/\.npmrc"
-check_manifest_copy "home/.cargo/config.toml" "home/\.cargo/config\.toml"
+# Every later check reads from the clone; a missing clone is fatal on its own.
+# Resolve the root itself so a ~/.dotfiles_path entry that is a symlink (or
+# otherwise non-canonical) still compares equal to the resolved link targets.
+if [[ ! -d "$CLONE_ROOT" ]]; then
+    log_error "dotfiles clone is missing: $CLONE_ROOT (master.sh and run-config.sh clone it on demand)"
+    exit 1
+fi
+CLONE_ROOT="$(readlink -f "$CLONE_ROOT")"
 
-# Provisioned copies. ~/.cargo must be a real directory (rustup owns
-# ~/.cargo/bin, env, and the registry) — only config.toml is copied per file.
+# Sources in the standalone dotfiles clone.
+check_cooldown_file "npm cooldown config in the dotfiles clone" "$CLONE_ROOT/home/.npmrc" "min-release-age"
+check_cooldown_file "cargo cooldown config in the dotfiles clone" "$CLONE_ROOT/home/.cargo/config.toml" "global-min-publish-age"
+check_cooldown_file "pip cooldown config in the dotfiles clone" "$CLONE_ROOT/config/pip/pip.conf" "uploaded-prior-to"
+check_cooldown_file "uv cooldown config in the dotfiles clone" "$CLONE_ROOT/config/uv/uv.toml" "exclude-newer"
+
+# Manifest entries so fresh installs provision the home-file links.
+check_manifest_entry link "home/.npmrc" "home/\.npmrc"
+check_manifest_entry link "home/.cargo/config.toml" "home/\.cargo/config\.toml"
+
+# Provisioned state. ~/.cargo must be a real directory (rustup owns
+# ~/.cargo/bin, env, and the registry) — only config.toml is linked per file.
 if [[ -L "$HOME/.cargo" ]]; then
-    log_error "$HOME/.cargo is a symlink; rustup owns its bin, env, and registry — provision config.toml per file"
+    log_error "$HOME/.cargo is a symlink; rustup owns its bin, env, and registry — link config.toml per file"
     FAILURES=$((FAILURES + 1))
 fi
+check_clone_link "npm cooldown config (~/.npmrc)" "$HOME/.npmrc"
 check_cooldown_file "npm cooldown config (~/.npmrc)" "$HOME/.npmrc" "min-release-age"
+check_clone_link "cargo cooldown config (~/.cargo/config.toml)" "$HOME/.cargo/config.toml"
 check_cooldown_file "cargo cooldown config (~/.cargo/config.toml)" "$HOME/.cargo/config.toml" "global-min-publish-age"
+check_clone_link "pip cooldown config (~/.config/pip/pip.conf)" "$XDG_CONFIG_HOME/pip/pip.conf"
 check_cooldown_file "pip cooldown config (~/.config/pip/pip.conf)" "$XDG_CONFIG_HOME/pip/pip.conf" "uploaded-prior-to"
+check_clone_link "uv cooldown config (~/.config/uv/uv.toml)" "$XDG_CONFIG_HOME/uv/uv.toml"
 check_cooldown_file "uv cooldown config (~/.config/uv/uv.toml)" "$XDG_CONFIG_HOME/uv/uv.toml" "exclude-newer"
 
+# Tier-1: every config app except the hybrid pair resolves into the clone.
+for dir in "$CLONE_ROOT/config/"*/; do
+    [[ -d "$dir" ]] || continue
+    name="$(basename "${dir%/}")"
+    if [[ "$name" == "ghostty" || "$name" == "opencode" ]]; then
+        continue
+    fi
+    check_clone_link "dotfiles $name config (~/.config/$name)" "$XDG_CONFIG_HOME/$name"
+done
+
+# Hybrids: real dirs with entries linked into the clone.
+for name in AGENTS.md commands opencode.jsonc skills cli.json; do
+    check_clone_link "opencode hybrid entry ($name)" "$XDG_CONFIG_HOME/opencode/$name"
+done
+check_ghostty_entry
+check_clone_link "ghostty themes link" "$XDG_CONFIG_HOME/ghostty/themes"
+
+# Home shell files linked from the clone.
+check_clone_link "zshrc (~/.zshrc)" "$HOME/.zshrc"
+check_clone_link "zshenv (~/.zshenv)" "$HOME/.zshenv"
+check_clone_link "vimrc (~/.vimrc)" "$HOME/.vimrc"
+
+# tmux reads ~/.config/tmux/tmux.conf via the Tier-1 symlink; a leftover
+# ~/.tmux.conf shim would shadow it.
+if [[ -e "$HOME/.tmux.conf" ]]; then
+    log_error "$HOME/.tmux.conf should not exist; tmux reads ~/.config/tmux/tmux.conf (remove_tmux_shim backs a stale shim up)"
+    FAILURES=$((FAILURES + 1))
+fi
+
 if [[ "$FAILURES" -gt 0 ]]; then
-    log_error "Package supply-chain cooldown validation failed ($FAILURES check(s))"
+    log_error "Dotfiles tier and cooldown validation failed ($FAILURES check(s))"
     exit 1
 fi

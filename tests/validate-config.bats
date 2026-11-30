@@ -1,52 +1,42 @@
 #!/usr/bin/env bats
 # Unit tests for src/scripts/config/validate-config.sh, run against a sandbox
-# project tree with fixture dotfiles sources, manifest, and provisioned $HOME
-# copies. Each @test runs in its own subshell, so per-test mutations are fine.
+# project tree whose ~/Projects/dotfiles clone is seeded from
+# tests/fixtures/dotfiles and provisioned exactly like config/dotfiles.sh
+# (Tier-1 symlinks, opencode/ghostty hybrids, manifest link/file entries).
+# Each @test runs in its own subshell, so per-test mutations are fine.
 # shellcheck disable=SC2030,SC2031
 
 setup() {
     load helpers/setup
     common_setup
 
-    # The script resolves ${XDG_CONFIG_HOME:-$HOME/.config}; pin it to the
-    # sandbox home so the host environment cannot leak in.
     export XDG_CONFIG_HOME="$HOME/.config"
 
-    # Sandbox project tree with the real utils.sh and validate-config.sh so
-    # PROJECT_ROOT and ERROR_LOG_FILE resolve inside $SANDBOX.
+    # Sandbox project tree with the real utils.sh, lib, manifest, and
+    # validate-config.sh so PROJECT_ROOT, ERROR_LOG_FILE, and MANIFEST_FILE
+    # resolve inside $SANDBOX.
     FIXTURE_SCRIPTS_DIR="$SANDBOX/project/src/scripts"
     FIXTURE_ERROR_LOG="$SANDBOX/project/setup_errors.log"
     export FIXTURE_SCRIPTS_DIR FIXTURE_ERROR_LOG
-    DOTFILES_DIR="$SANDBOX/project/src/dotfiles"
-    export DOTFILES_DIR
-    mkdir -p "$FIXTURE_SCRIPTS_DIR/config" \
-        "$DOTFILES_DIR/home/.cargo" "$DOTFILES_DIR/config/pip" "$DOTFILES_DIR/config/uv"
+    mkdir -p "$FIXTURE_SCRIPTS_DIR/config" "$FIXTURE_SCRIPTS_DIR/lib"
     cp "$REAL_SCRIPTS_DIR/utils.sh" "$FIXTURE_SCRIPTS_DIR/utils.sh"
+    cp "$REAL_SCRIPTS_DIR/lib/dotfiles-install.sh" \
+        "$FIXTURE_SCRIPTS_DIR/lib/dotfiles-install.sh"
     cp "$REAL_SCRIPTS_DIR/config/validate-config.sh" \
         "$FIXTURE_SCRIPTS_DIR/config/validate-config.sh"
+    cp "$REAL_SCRIPTS_DIR/config/dotfiles.manifest" \
+        "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest"
 
-    # All four cooldown sources, matching the real dotfiles content.
-    printf 'min-release-age=7\n' > "$DOTFILES_DIR/home/.npmrc"
-    printf '[registry]\nglobal-min-publish-age = "7 days"\n' \
-        > "$DOTFILES_DIR/home/.cargo/config.toml"
-    printf '[global]\nuploaded-prior-to = P7D\n' > "$DOTFILES_DIR/config/pip/pip.conf"
-    printf 'exclude-newer = "7 days"\n' > "$DOTFILES_DIR/config/uv/uv.toml"
+    seed_dotfiles_clone
 
-    # Manifest declaring the home-file copies.
-    cat > "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest" <<'MANIFEST'
-# File copies only; XDG config dirs are symlinked via link_dotfiles_xdg_config_dirs in dotfiles.sh
-
-file home/.vimrc ~/.vimrc
-file home/.npmrc ~/.npmrc
-file home/.cargo/config.toml ~/.cargo/config.toml
-MANIFEST
-
-    # Provisioned copies: manifest file copies and the XDG config symlinks.
-    mkdir -p "$HOME/.cargo" "$HOME/.config"
-    cp "$DOTFILES_DIR/home/.npmrc" "$HOME/.npmrc"
-    cp "$DOTFILES_DIR/home/.cargo/config.toml" "$HOME/.cargo/config.toml"
-    ln -s "$DOTFILES_DIR/config/pip" "$HOME/.config/pip"
-    ln -s "$DOTFILES_DIR/config/uv" "$HOME/.config/uv"
+    # shellcheck source=../src/scripts/lib/dotfiles-install.sh
+    source "$FIXTURE_SCRIPTS_DIR/lib/dotfiles-install.sh"
+    # Provision the sandbox exactly like config/dotfiles.sh does (the tmux
+    # shim retirement and the interactive machine flag are not under test).
+    link_dotfiles_xdg_config_dirs
+    link_opencode_hybrid
+    link_ghostty_hybrid
+    install_dotfiles_from_manifest "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest"
 }
 
 teardown() {
@@ -57,72 +47,140 @@ run_validate() {
     run --separate-stderr bash "$FIXTURE_SCRIPTS_DIR/config/validate-config.sh"
 }
 
-@test "passes when all cooldown configs are present" {
+@test "passes when the full tier model is provisioned" {
     run_validate
     assert_success
     # 2>> creates the log, but nothing should be written to it.
     assert_file_empty "$FIXTURE_ERROR_LOG"
 }
 
-@test "fails when a source cooldown config is missing" {
-    rm "$DOTFILES_DIR/config/uv/uv.toml"
+@test "resolves the clone from ~/.dotfiles_path" {
+    # A non-canonical ~/.dotfiles_path entry (here: a symlink alias of the
+    # clone) must still compare equal to the resolved link targets.
+    ln -s "$HOME/Projects/dotfiles" "$SANDBOX/clone-alias"
+    printf '%s\n' "$SANDBOX/clone-alias" >"$HOME/.dotfiles_path"
+    run_validate
+    assert_success
+    assert_file_empty "$FIXTURE_ERROR_LOG"
+}
+
+@test "fails when the clone is missing" {
+    rm -rf "$HOME/Projects/dotfiles"
     run_validate
     assert_failure
     assert_file_contains "$FIXTURE_ERROR_LOG" \
-        "\[ERROR\] uv cooldown config in src/dotfiles is missing: .*/src/dotfiles/config/uv/uv.toml$"
+        "\[ERROR\] dotfiles clone is missing: .*/Projects/dotfiles"
+    assert_file_not_contains "$FIXTURE_ERROR_LOG" "validation failed"
+}
+
+@test "fails when a source cooldown config is missing" {
+    rm "$HOME/Projects/dotfiles/config/uv/uv.toml"
+    run_validate
+    assert_failure
     assert_file_contains "$FIXTURE_ERROR_LOG" \
-        "\[ERROR\] Package supply-chain cooldown validation failed (2 check(s))$"
+        "\[ERROR\] uv cooldown config in the dotfiles clone is missing: .*/config/uv/uv\.toml$"
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] uv cooldown config (~/.config/uv/uv.toml) is missing"
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] Dotfiles tier and cooldown validation failed (3 check(s))$"
 }
 
 @test "fails when a source config drops the cooldown key" {
-    printf '[registry]\n# cooldown removed\n' > "$DOTFILES_DIR/home/.cargo/config.toml"
+    printf '[registry]\n# cooldown removed\n' \
+        >"$HOME/Projects/dotfiles/home/.cargo/config.toml"
     run_validate
     assert_failure
     assert_file_contains "$FIXTURE_ERROR_LOG" \
-        "\[ERROR\] cargo cooldown config in src/dotfiles does not enable the cooldown (no 'global-min-publish-age')"
+        "\[ERROR\] cargo cooldown config in the dotfiles clone does not enable the cooldown (no 'global-min-publish-age')"
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] cargo cooldown config (~/.cargo/config.toml) does not enable the cooldown"
 }
 
-@test "fails when the manifest does not copy a home cooldown file" {
-    grep -v '^file home/.cargo/config.toml ' \
-        "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest" > "$SANDBOX/manifest.tmp"
+@test "fails when the manifest does not link a home cooldown file" {
+    grep -v '^link home/.cargo/config.toml ' \
+        "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest" >"$SANDBOX/manifest.tmp"
     mv "$SANDBOX/manifest.tmp" "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest"
     run_validate
     assert_failure
     assert_file_contains "$FIXTURE_ERROR_LOG" \
-        "\[ERROR\] config/dotfiles.manifest does not copy home/.cargo/config.toml$"
+        "\[ERROR\] config/dotfiles.manifest does not link home/.cargo/config.toml$"
 }
 
-@test "fails when a provisioned copy is missing" {
+@test "fails when a provisioned home link is missing" {
     rm "$HOME/.npmrc"
     run_validate
     assert_failure
+    # The clone-link check and the cooldown-key check both report the miss.
     assert_file_contains "$FIXTURE_ERROR_LOG" \
-        "\[ERROR\] npm cooldown config (~/.npmrc) is missing: .*/\.npmrc$"
+        "\[ERROR\] npm cooldown config (~/.npmrc) is missing: .*\.npmrc$"
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] Dotfiles tier and cooldown validation failed (2 check(s))$"
+}
+
+@test "fails when a home link does not resolve into the clone" {
+    rm "$HOME/.zshrc"
+    printf 'local only\n' >"$HOME/.zshrc"
+    run_validate
+    assert_failure
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] zshrc (~/.zshrc) does not resolve into the dotfiles clone"
 }
 
 @test "fails when the whole ~/.cargo tree is symlinked" {
     rm -rf "$HOME/.cargo"
-    ln -s "$DOTFILES_DIR/home/.cargo" "$HOME/.cargo"
+    ln -s "$HOME/Projects/dotfiles/home/.cargo" "$HOME/.cargo"
     run_validate
     assert_failure
     assert_file_contains "$FIXTURE_ERROR_LOG" \
         "\[ERROR\] .*/\.cargo is a symlink; rustup owns its bin, env, and registry"
 }
 
-@test "reports every gap in one run" {
-    rm "$DOTFILES_DIR/config/pip/pip.conf"
-    grep -v '^file home/.npmrc ' \
-        "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest" > "$SANDBOX/manifest.tmp"
-    mv "$SANDBOX/manifest.tmp" "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest"
+@test "fails when a Tier-1 config dir is missing" {
+    rm "$XDG_CONFIG_HOME/btop"
     run_validate
     assert_failure
-    # Source, its dangling provisioned copy, and the manifest entry: 3 checks.
     assert_file_contains "$FIXTURE_ERROR_LOG" \
-        "\[ERROR\] pip cooldown config in src/dotfiles is missing"
+        "\[ERROR\] dotfiles btop config (~/.config/btop) is missing"
+}
+
+@test "fails when an opencode hybrid entry is missing" {
+    rm "$XDG_CONFIG_HOME/opencode/cli.json"
+    run_validate
+    assert_failure
     assert_file_contains "$FIXTURE_ERROR_LOG" \
-        "\[ERROR\] pip cooldown config (~/.config/pip/pip.conf) is missing"
+        "\[ERROR\] opencode hybrid entry (cli.json) is missing"
+}
+
+@test "fails when the ghostty entry has the wrong content" {
+    printf 'font-size = 12\n' >"$XDG_CONFIG_HOME/ghostty/config"
+    run_validate
+    assert_failure
     assert_file_contains "$FIXTURE_ERROR_LOG" \
-        "\[ERROR\] config/dotfiles.manifest does not copy home/.npmrc$"
+        "\[ERROR\] ghostty entry does not config-file-include base.conf"
+}
+
+@test "fails when a stale ~/.tmux.conf shim remains" {
+    printf 'source-file old\n' >"$HOME/.tmux.conf"
+    run_validate
+    assert_failure
     assert_file_contains "$FIXTURE_ERROR_LOG" \
-        "\[ERROR\] Package supply-chain cooldown validation failed (3 check(s))$"
+        "\[ERROR\] .*\.tmux\.conf should not exist; tmux reads ~/.config/tmux/tmux\.conf"
+}
+
+@test "reports every gap in one run" {
+    rm "$HOME/Projects/dotfiles/config/pip/pip.conf"
+    grep -v '^link home/.npmrc ' \
+        "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest" >"$SANDBOX/manifest.tmp"
+    mv "$SANDBOX/manifest.tmp" "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest"
+    rm "$HOME/.vimrc"
+    run_validate
+    assert_failure
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] pip cooldown config in the dotfiles clone is missing"
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] config/dotfiles.manifest does not link home/.npmrc$"
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] vimrc (~/.vimrc) is missing"
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] Dotfiles tier and cooldown validation failed (5 check(s))$"
 }
