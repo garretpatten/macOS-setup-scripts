@@ -22,6 +22,8 @@ setup() {
     cp "$REAL_SCRIPTS_DIR/utils.sh" "$FIXTURE_SCRIPTS_DIR/utils.sh"
     cp "$REAL_SCRIPTS_DIR/lib/dotfiles-install.sh" \
         "$FIXTURE_SCRIPTS_DIR/lib/dotfiles-install.sh"
+    cp "$REAL_SCRIPTS_DIR/lib/machine.sh" \
+        "$FIXTURE_SCRIPTS_DIR/lib/machine.sh"
     cp "$REAL_SCRIPTS_DIR/config/validate-config.sh" \
         "$FIXTURE_SCRIPTS_DIR/config/validate-config.sh"
     cp "$REAL_SCRIPTS_DIR/config/dotfiles.manifest" \

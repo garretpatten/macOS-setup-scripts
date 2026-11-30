@@ -76,6 +76,27 @@ teardown() {
         "\[ERROR\] Install scripts require macOS. Current OS: linux-gnu"
 }
 
+@test "main --ci with the work-machine flag still runs every install script" {
+    # Gating happens inside the leaf scripts (lib/machine.sh); the flag file
+    # alone must not change the orchestration.
+    OSTYPE="darwin23"
+    touch "$HOME/.machine_work"
+    run main --ci
+    assert_success
+
+    run cat "$CALL_LOG"
+    assert_output "$(printf '%s\n' \
+        install/cli.sh \
+        install/media.sh \
+        install/productivity.sh \
+        install/dev.sh \
+        install/security.sh \
+        install/shell.sh \
+        install/post-install.sh)"
+    refute_line install/pre-install.sh
+    assert_file_empty "$FIXTURE_ERROR_LOG"
+}
+
 @test "run_install failure logs to the error log and the run continues" {
     OSTYPE="darwin23"
     export FIXTURE_FAIL="install/security.sh"

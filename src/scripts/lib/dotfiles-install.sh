@@ -16,15 +16,14 @@ expand_home_path() {
     fi
 }
 
-# is_work_machine = true on machines carrying the ~/.machine_work flag (the
-# same gate home/.zshrc applies to config/zsh/work.zsh). Provisioning
-# diverges on work machines: the clone's githooks are never linked (MDM or
-# company tooling deploys and owns them), the opencode/npmrc work variants
-# are linked instead of the personal files, and opencode skills link
-# per-entry so machine-local work skills survive.
-is_work_machine() {
-    [[ -f "$HOME/.machine_work" ]]
-}
+# Machine-kind gate shared with the install scripts: is_work_machine lives in
+# lib/machine.sh and is sourced here so the provisioning functions below can
+# branch on it. On work machines provisioning diverges: the clone's githooks
+# are never linked (MDM or company tooling deploys and owns them), the
+# opencode/npmrc work variants are linked instead of the personal files, and
+# opencode skills link per-entry so machine-local work skills survive.
+# shellcheck source=machine.sh
+source "$(dirname "${BASH_SOURCE[0]}")/machine.sh"
 
 # dotfiles_root = resolve the checkout that $HOME symlinks must point at: a
 # proper clone of the dotfiles repository at ~/Projects/dotfiles. A missing
