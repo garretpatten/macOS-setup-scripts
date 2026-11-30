@@ -49,12 +49,14 @@ build_scripts_fixture() {
     FIXTURE_ERROR_LOG="$SANDBOX/project/setup_errors.log"
     export FIXTURE_SCRIPTS_DIR FIXTURE_ERROR_LOG
 
-    mkdir -p "$FIXTURE_SCRIPTS_DIR/install" "$FIXTURE_SCRIPTS_DIR/config"
+    mkdir -p "$FIXTURE_SCRIPTS_DIR/install" "$FIXTURE_SCRIPTS_DIR/config" "$FIXTURE_SCRIPTS_DIR/lib"
     cp "$REAL_SCRIPTS_DIR/utils.sh" \
         "$REAL_SCRIPTS_DIR/run-install.sh" \
         "$REAL_SCRIPTS_DIR/run-config.sh" \
         "$REAL_SCRIPTS_DIR/master.sh" \
         "$FIXTURE_SCRIPTS_DIR/"
+    cp "$REAL_SCRIPTS_DIR/lib/dotfiles-install.sh" \
+        "$FIXTURE_SCRIPTS_DIR/lib/dotfiles-install.sh"
 
     local name
     for name in "${FIXTURE_INSTALL_SCRIPTS[@]}"; do
@@ -63,4 +65,12 @@ build_scripts_fixture() {
     for name in "${FIXTURE_CONFIG_SCRIPTS[@]}"; do
         cp "$TESTS_DIR/fixtures/child-script.sh" "$FIXTURE_SCRIPTS_DIR/config/$name.sh"
     done
+}
+
+# Seed the sandbox standalone dotfiles clone at ~/Projects/dotfiles from
+# tests/fixtures/dotfiles so scripts under test resolve a real clone with the
+# live repository layout (hybrid apps, cooldown configs, home files).
+seed_dotfiles_clone() {
+    mkdir -p "$HOME/Projects/dotfiles"
+    cp -a "$TESTS_DIR/fixtures/dotfiles/." "$HOME/Projects/dotfiles/"
 }

@@ -4,6 +4,8 @@
 
 # shellcheck source=utils.sh
 source "$(dirname "${BASH_SOURCE[0]}")/utils.sh"
+# shellcheck source=lib/dotfiles-install.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/dotfiles-install.sh"
 
 CDIR="$SCRIPTS_DIR/config"
 
@@ -15,6 +17,12 @@ main() {
     if [[ "$OSTYPE" != "darwin"* ]]; then
         log_error "Config scripts require macOS. Current OS: $OSTYPE"
         exit 1
+    fi
+
+    # Config steps read from the standalone dotfiles clone; make sure it
+    # exists and record its path before anything links against it.
+    if ! ensure_dotfiles_clone; then
+        log_error "Failed to ensure the dotfiles clone at ~/Projects/dotfiles; config steps may be incomplete"
     fi
 
     run_config "$CDIR/system-config.sh"

@@ -1,10 +1,19 @@
-# File copies only; XDG config dirs are symlinked via link_dotfiles_xdg_config_dirs in dotfiles.sh
+# kind args...; link entries pull updates straight from the clone, file
+# entries are copy-if-missing (existing machines keep their current file).
+# XDG config dirs are symlinked via link_dotfiles_xdg_config_dirs in dotfiles.sh.
 
-file home/.vimrc ~/.vimrc
-file home/.zshrc ~/.zshrc
+# Symlinked home files — machine shells follow the clone on every pull.
+# .cargo links per file only: never the whole ~/.cargo tree (rustup owns it).
+link home/.zshrc ~/.zshrc
+link home/.zshenv ~/.zshenv
+link home/.vimrc ~/.vimrc
+link home/.npmrc ~/.npmrc
+link home/.cargo/config.toml ~/.cargo/config.toml
+
+# .bashrc is copy-if-missing so machines keep an existing default; the
+# bundle cooldown line is machine-local, so ~/.bundle/config never links.
 file home/.bashrc ~/.bashrc
-file home/.npmrc ~/.npmrc
-# Copy .cargo per file; never symlink the whole .cargo tree (rustup owns
-# ~/.cargo/bin, env, and the registry).
-file home/.cargo/config.toml ~/.cargo/config.toml
+file home/.bundle/config ~/.bundle/config
+
+# Editor settings copied per file (vs-code/ is a reference, not a link tree).
 file vs-code/settings.json ~/Library/Application Support/Code/User/settings.json

@@ -39,7 +39,7 @@ body:
         - install/ (Homebrew, installers, clones)
         - config/ (defaults write, dotfiles, shell)
         - docs / tooling / CI / unit tests
-        - submodule dotfiles consumed here
+        - standalone dotfiles clone consumed here
       default: 0
 
   - type: textarea

@@ -65,19 +65,13 @@ Homebrew formulas and casks, system-wide defaults, and repeatability you can tru
    cd macOS-setup-scripts
    ```
 
-2. **Update submodules** (for dotfiles)
-
-   ```bash
-   git submodule update --init --remote --recursive src/dotfiles/
-   ```
-
-3. **Install Node dev deps** (needed for `npm run`)
+2. **Install Node dev deps** (needed for `npm run`)
 
    ```bash
    npm ci
    ```
 
-4. **Make scripts executable**
+3. **Make scripts executable**
 
    ```bash
    chmod +x src/scripts/*.sh \
@@ -85,7 +79,7 @@ Homebrew formulas and casks, system-wide defaults, and repeatability you can tru
      src/scripts/config/*.sh
    ```
 
-5. **Run setup**
+4. **Run setup**
 
    ```bash
    npm run all
@@ -94,13 +88,13 @@ Homebrew formulas and casks, system-wide defaults, and repeatability you can tru
 
 ### npm scripts
 
-| Command            | Runs                                                                                                                                                                       |
-| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `npm run all`      | Full provisioning (`master.sh`): interleaved installs and configuration (same order as the historical single `master.sh`; see [Execution flow](#execution-flow-mastersh)). |
-| `npm run installs` | Install bundle only (`run-install.sh`): Homebrew, external installers, and security repo clones—no `defaults write` or dotfiles.                                           |
-| `npm run config`   | Configuration bundle only (`run-config.sh`): macOS defaults, home layout, dotfiles, Git identity, login shell, completion banner.                                          |
+| Command            | Runs                                                                                                                                                                                               |
+| ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `npm run all`      | Full provisioning (`master.sh`): interleaved installs and configuration (same order as the historical single `master.sh`; see [Execution flow](#execution-flow-mastersh)).                         |
+| `npm run installs` | Install bundle only (`run-install.sh`): Homebrew, external installers, and security repo clones—no `defaults write` or dotfiles.                                                                   |
+| `npm run config`   | Configuration bundle only (`run-config.sh`): macOS defaults, home layout, dotfiles (the `~/Projects/dotfiles` clone is cloned on demand if missing), Git identity, login shell, completion banner. |
 
-Use **`npm run config`** on machines that already have packages but should pick up the latest `defaults`, dotfiles copies, or shell tweaks from this repo.
+Use **`npm run config`** on machines that already have packages but should pick up the latest `defaults` or re-link dotfiles from the clone.
 
 Bash equivalents:
 
@@ -132,7 +126,8 @@ macOS-setup-scripts/
 │   ├── scripts/
 │   │   ├── utils.sh           # Paths, logging, safe copy/download helpers
 │   │   ├── lib/
-│   │   │   └── dotfiles-install.sh  # XDG symlinks and manifest file copies
+│   │   │   ├── dotfiles-install.sh  # Clone resolution, XDG symlinks, hybrids, home links
+│   │   │   └── projects.sh         # Clone all garretpatten repos via system-scripts clone-all.sh
 │   │   ├── master.sh          # Full run: installs + config (interleaved; see below)
 │   │   ├── run-install.sh     # Install bundle only (--ci skips pre-install)
 │   │   ├── run-config.sh      # Configuration bundle only
@@ -141,25 +136,26 @@ macOS-setup-scripts/
 │   │   │   ├── cli.sh         # CLI formulas
 │   │   │   ├── media.sh       # Media casks
 │   │   │   ├── productivity.sh
-│   │   │   ├── dev.sh         # Dev formulas/casks, NVM, packer.nvim
+│   │   │   ├── dev.sh         # Dev formulas/casks, NVM, packer.nvim, clone-all
 │   │   │   ├── security.sh    # Security packages, Proton Pass installer, clones
 │   │   │   ├── shell.sh       # Terminal fonts, Ghostty, tmux, Oh My Posh, etc.
 │   │   │   └── post-install.sh# brew update / upgrade / cleanup
 │   │   └── config/
 │   │       ├── system-config.sh  # defaults write, firewall, pmset; restarts services
 │   │       ├── organizeHome.sh   # Home directory layout
-│   │       ├── dotfiles.sh       # Symlink config/ trees; copy home files from manifest
-│   │       ├── dotfiles.manifest # Home-directory file copies (VS Code, .zshrc, etc.)
+│   │       ├── dotfiles.sh       # Symlink/links from the ~/Projects/dotfiles clone
+│   │       ├── dotfiles.manifest # Home-directory link entries (and copy-if-missing files)
 │   │       ├── dev.sh            # Dotfiles, global git config, colima start
-│   │       ├── validate-config.sh # Assert package supply-chain cooldown configs
+│   │       ├── validate-config.sh # Assert the dotfiles tier model + cooldown configs
 │   │       ├── shell.sh          # Default login shell (chsh)
 │   │       └── completion.sh     # Banner + next steps
-│   ├── dotfiles/              # Submodule
 │   └── assets/                # Completion banner (e.g. apple.txt)
 ├── tests/                     # bats unit tests (see Testing)
 ├── setup_errors.log           # Created at repo root when scripts run (gitignored)
 └── LICENSE
 ```
+
+Dotfiles are **not stored in this repository**: provisioning keeps a standalone clone of [garretpatten/dotfiles](https://github.com/garretpatten/dotfiles) at **`~/Projects/dotfiles`** (cloned on demand) and links every configuration back to it.
 
 ## Execution flow (`master.sh`)
 
@@ -169,9 +165,9 @@ macOS-setup-scripts/
 2. `config/system-config.sh` — macOS preferences and security-related system settings
 3. `config/organizeHome.sh` — home directory layout
 4. `install/cli.sh`, `install/media.sh`, `install/productivity.sh` — category installs
-5. `install/dev.sh` — development Homebrew stack, NVM, `packer.nvim`
-6. `config/dev.sh` — dotfiles (XDG symlinks + manifest copies), global Git settings, `colima start`
-7. `config/validate-config.sh` — assert the package supply-chain cooldown configs are provisioned
+5. `install/dev.sh` — development Homebrew stack, NVM, `packer.nvim`, clone-all (every garretpatten repo into `~/Projects`)
+6. `config/dev.sh` — dotfiles (XDG symlinks + home-file links from the clone), global Git settings, `colima start`
+7. `config/validate-config.sh` — assert the dotfiles tier model and package supply-chain cooldown configs are provisioned
 8. `install/security.sh` — security packages, Proton Pass installer, `~/Hacking` clones
 9. `install/shell.sh` — shell/terminal Homebrew packages
 10. `install/post-install.sh` — `brew` maintenance
@@ -212,7 +208,7 @@ Adjust `config/system-config.sh` if you prefer stricter security (for example ke
 
 Tests come in two layers:
 
-- **Unit tests** (`tests/*.bats`, [bats-core](https://github.com/bats-core/bats-core)): fast, pure Bash and filesystem checks for `utils.sh` helpers, `lib/dotfiles-install.sh`, and the `run-install.sh` / `run-config.sh` / `master.sh` orchestration (step order, `--ci`, error logging), plus the leaf `config/dev.sh`, `config/tmux-plugins.sh`, and `config/system-config.sh` logic with fake `git`/`defaults`/`sudo`/`pmset` binaries. Each test runs in a `mktemp -d` sandbox with `HOME` pointed into it, fake `curl`/`zsh` binaries from `tests/stubs/`, and a sandbox `src/scripts` tree whose child scripts only record that they ran. Nothing touches Homebrew or `defaults`, so they run on Linux or macOS.
+- **Unit tests** (`tests/*.bats`, [bats-core](https://github.com/bats-core/bats-core)): fast, pure Bash and filesystem checks for `utils.sh` helpers, `lib/dotfiles-install.sh` and `lib/projects.sh` (against a sandboxed `~/Projects/dotfiles` clone seeded from `tests/fixtures/dotfiles` — no network), and the `run-install.sh` / `run-config.sh` / `master.sh` orchestration (step order, `--ci`, clone ensuring, error logging), plus the leaf `config/dev.sh`, `config/validate-config.sh`, `config/tmux-plugins.sh`, and `config/system-config.sh` logic with fake `git`/`defaults`/`sudo`/`pmset` binaries. Each test runs in a `mktemp -d` sandbox with `HOME` pointed into it, fake `curl`/`zsh` binaries from `tests/stubs/`, and a sandbox `src/scripts` tree whose child scripts only record that they ran. Nothing touches Homebrew or `defaults`, so they run on Linux or macOS.
 - **End-to-end** (`master.sh --ci` on `macos-latest`): the full provisioning run, which is the only coverage for the `brew`/`defaults` side effects; the workflow judges the run from the structured `[ERROR]` lines in `setup_errors.log` and checks a per-category sample of installed packages.
 
 Run the unit tests locally (`npm test`, or `bats tests/` directly):
@@ -236,23 +232,25 @@ npm test
 On push/PR to `master`, **Test Runner** (`.github/workflows/test-runner.yaml`) runs both layers:
 
 - `unit-tests` (ubuntu-latest): ShellCheck on `tests/`, then `bats tests/`.
-- `test` (macos-latest, `needs: unit-tests`): `bash src/scripts/master.sh --ci`. That skips `install/pre-install.sh` to avoid long Xcode/OS update steps; the workflow fails the job on any `[ERROR]` line in `setup_errors.log` (except steps impossible on a runner: `chsh`, `colima start`) and verifies a per-category package sample. Docs-only and `.github`-only diffs skip the workflow via `paths-ignore`.
+- `test` (macos-latest, `needs: unit-tests`): `bash src/scripts/master.sh --ci`. That skips `install/pre-install.sh` to avoid long Xcode/OS update steps; the workflow fails the job on any `[ERROR]` line in `setup_errors.log` (except steps impossible on a runner: `chsh`, `colima start`, `run_clone_all` — hosted runners have no credentials for private repositories) and verifies a per-category package sample. Docs-only and `.github`-only diffs skip the workflow via `paths-ignore`.
 
 Layout:
 
 ```text
 tests/
 ├── utils.bats             # utils.sh helpers
-├── dotfiles-install.bats  # lib/dotfiles-install.sh (symlinks, manifest)
+├── dotfiles-install.bats  # lib/dotfiles-install.sh (clone, symlinks, hybrids, machine flag)
+├── projects.bats          # lib/projects.sh (clone-all delegation)
+├── validate-config.bats   # config/validate-config.sh (tier model, cooldowns)
 ├── run-install.bats       # run-install.sh (--ci, order, error log)
-├── run-config.bats        # run-config.sh (order, OS guard, error log)
+├── run-config.bats        # run-config.sh (order, OS guard, clone ensuring)
 ├── master.bats            # master.sh orchestration
 ├── dev-config.bats        # config/dev.sh (git config branching)
 ├── tmux-plugins.bats      # config/tmux-plugins.sh (plugin parsing)
 ├── system-config.bats     # config/system-config.sh (defaults writes)
 ├── helpers/setup.bash     # sandbox setup, fixture tree builder
 ├── stubs/                 # fake curl, zsh, git, sudo, defaults, pmset
-└── fixtures/              # recording child script, sample files
+└── fixtures/              # recording child script, dotfiles clone fixture, sample files
 ```
 
 ## What gets installed and configured
@@ -285,7 +283,7 @@ Brave Browser, DuckDuckGo, Spotify, VLC
 - **Homebrew formulas**: Node, Python 3.12, Ruby, Go, Colima, Docker, Docker Compose, GitHub CLI (`gh`), Neovim, Podman, Semgrep, ShellCheck, Tree-sitter, Tree-sitter CLI, Angular CLI
 - **Homebrew casks**: Postman, Visual Studio Code
 - **Other Homebrew**: Sourcegraph app (from `sourcegraph/app` tap), Sourcegraph CLI (`src-cli`)
-- **Also**: NVM (official install script), `packer.nvim` clone for Neovim
+- **Also**: NVM (official install script), `packer.nvim` clone for Neovim, and project cloning — every non-archived [garretpatten](https://github.com/garretpatten) repository (dotfiles included) is cloned into `~/Projects` by delegating to [`git-scripts/clone-all.sh`](https://github.com/garretpatten/system-scripts) (bootstrapped on demand), skipping what already exists; `GITHUB_TOKEN` (when exported) unlocks private repositories
 - **Neovim / Mason host runtimes** (also used outside the editor): **Node** and **Python 3.12** for npm- and pip-based Mason tools; **Ruby** (keg-only Homebrew Ruby for `gem install`, e.g. Solargraph); **Go** for Go-based Mason tools (`gopls`, `shfmt`, etc.); **Tree-sitter CLI** to compile Treesitter parsers from source (distinct from the `tree-sitter` library formula). **fd** and **ripgrep** for Telescope are installed in `install/cli.sh`.
 
 #### Security (`install/security.sh`)
@@ -315,7 +313,7 @@ Creates `~/Books`, `~/Games`, `~/Hacking`, `~/Projects`; removes empty `~/Templa
 
 #### Dotfiles (`config/dotfiles.sh`)
 
-Symlinks all `src/dotfiles/config/` trees into `~/.config/`, then copies home files from `config/dotfiles.manifest` when the destination is missing
+Dotfiles live once, as a standalone clone at **`~/Projects/dotfiles`** (cloned on demand by `master.sh` / `run-config.sh`). `config/dotfiles.sh` symlinks each clone **`config/<app>/`** tree into **`~/.config/`**, keeps real dirs with linked entries for the **`opencode`** (runtime writes) and **`ghostty`** (generated per-OS entry) hybrids, links/copies home files from `config/dotfiles.manifest`, backs up a stale **`~/.tmux.conf`** shim, and — on interactive runs — asks whether to create the **`~/.machine_work`** work-machine flag (CI never creates it)
 
 #### Development (`config/dev.sh`)
 
@@ -323,7 +321,7 @@ Runs `config/dotfiles.sh`, seeds global Git settings when `~/.gitconfig` is abse
 
 #### Config validation (`config/validate-config.sh`)
 
-Asserts the 7-day package supply-chain cooldown configs (npm, pip, uv, cargo) are present: in the pinned `src/dotfiles` submodule, declared in `config/dotfiles.manifest`, and provisioned into `$HOME`. Exits non-zero and logs to `setup_errors.log` when anything is missing
+Asserts the dotfiles tier model (Tier-1 `~/.config` symlinks, the `opencode`/`ghostty` hybrid entries, home-file links — all resolving into the `~/Projects/dotfiles` clone) and the 7-day package supply-chain cooldown configs (npm, pip, uv, cargo) present in the clone, declared in `config/dotfiles.manifest`, and provisioned into `$HOME`. Exits non-zero and logs to `setup_errors.log` when anything is missing
 
 #### Shell and terminal (`config/shell.sh`)
 
@@ -335,7 +333,7 @@ Prints completion notes and `src/assets/apple.txt` when present ([Fastfetch macO
 
 ### Assets
 
-Dotfiles and assets under `src/dotfiles/` and `src/assets/` as copied or referenced by the configuration scripts.
+Static assets under `src/assets/` (completion banner); dotfiles are consumed from the standalone `~/Projects/dotfiles` clone, never stored here.
 
 ## Troubleshooting
 
@@ -350,15 +348,17 @@ tail -n 50 setup_errors.log
 ## Customization
 
 - **New Homebrew items**: Add formulas or casks to the matching file under `src/scripts/install/`, then run `npm run installs` (or `bash src/scripts/run-install.sh`) or the single category script.
-- **macOS defaults or dotfiles**: Develop changes in the [dotfiles](https://github.com/garretpatten/dotfiles) repository when editing the submodule; bump this repo’s **`src/dotfiles`** submodule to that commit. Edit `src/scripts/config/` for provisioning tweaks. Run **`npm run config`** / **`bash src/scripts/run-config.sh`** (or `master.sh`) to apply configuration without reinstalling packages.
+- **macOS defaults or dotfiles**: substantive configs belong upstream in the [dotfiles](https://github.com/garretpatten/dotfiles) repository — land the change there, pull the `~/Projects/dotfiles` clone, and re-run **`npm run config`**. Edit `src/scripts/config/` for provisioning tweaks, and run **`npm run config`** / **`bash src/scripts/run-config.sh`** (or `master.sh`) to apply configuration without reinstalling packages.
 
 ## Dotfiles integration notes
 
-- **`config/dotfiles.sh`**: Symlinks every **`src/dotfiles/config/<app>/`** tree to **`~/.config/<app>/`**, then copies home-directory files listed in **`config/dotfiles.manifest`** (`.zshrc`, `.vimrc`, VS Code settings). Existing real directories at a target path are moved aside with a timestamped backup before linking.
-- **Package supply-chain cooldowns**: The pinned **`src/dotfiles`** carries 7-day publish-age cooldowns for npm (`home/.npmrc`), pip (`config/pip/pip.conf`), uv (`config/uv/uv.toml`), and cargo (`home/.cargo/config.toml`). pip and uv arrive via the XDG symlink pass; npm and cargo are per-file manifest copies. **Never symlink the whole `.cargo` tree** — rustup owns `~/.cargo/bin`, `env`, and the registry. `config/validate-config.sh` asserts all of this after provisioning.
-- **OS-specific zsh**: Snippets under **`config/zsh/`** (for example **`darwin.zsh`**) are picked up automatically once **`~/.config/zsh`** is symlinked; no repo-path cache file is required.
-- **tmux**: Config lives at **`~/.config/tmux/tmux.conf`** via the XDG symlink pass (no separate **`~/.tmux.conf`** copy).
-- **Upstream workflow**: After updating the submodule, run **`npm run config`** (or `master.sh`) to consume changes on this machine.
+- **Source of truth**: dotfiles are consumed read-only from the standalone clone at **`~/Projects/dotfiles`** (canonical URL, cloned on demand; the path is recorded in `~/.dotfiles_path` for `home/.zshrc`). **`config/dotfiles.sh`** symlinks each clone **`config/<app>/`** tree to **`~/.config/<app>/`**; existing real directories at a target path are moved aside with a timestamped backup before linking.
+- **Hybrid apps**: **`opencode`** keeps a real **`~/.config/opencode/`** with `AGENTS.md`, `commands`, `opencode.jsonc`, `skills`, and `cli.json` linked into the clone (a whole-dir symlink would leak OpenCode's runtime writes back into the clone). **`ghostty`** keeps a real dir with a generated entry that `config-file`-includes the clone's `base.conf` plus `macos.conf` on Darwin (`linux.conf` elsewhere) and a `themes` symlink — Ghostty has no conditional includes, so per-OS selection happens at provision time.
+- **Home files link, not copy**: `config/dotfiles.manifest` **`link`** entries (`~/.zshrc`, `~/.zshenv`, `~/.vimrc`, `~/.npmrc`, `~/.cargo/config.toml`) symlink into the clone so pulls flow straight through; an existing non-link destination is backed up as `<dest>.dotfiles-bak-<ts>`. **`file`** entries stay copy-if-missing (`~/.bashrc`, `~/.bundle/config`, VS Code settings). **Never symlink the whole `.cargo` tree** — rustup owns `~/.cargo/bin`, `env`, and the registry.
+- **Package supply-chain cooldowns**: the dotfiles clone carries 7-day publish-age cooldowns for npm (`home/.npmrc`), pip (`config/pip/pip.conf`), uv (`config/uv/uv.toml`), and cargo (`home/.cargo/config.toml`). pip and uv arrive via the XDG symlink pass; npm and cargo are per-file manifest links. `config/validate-config.sh` asserts all of this (symlink-aware) after provisioning.
+- **Work machines**: `home/.zshrc` sources the synced `config/zsh/work.zsh` layer only where **`~/.machine_work`** exists. Provisioning asks once on interactive runs (default: not a work machine) and refreshes an existing flag without asking; CI and other non-interactive runs never create it. Secrets stay in `~/.local_extras`, never in the clone.
+- **tmux**: tmux reads **`~/.config/tmux/tmux.conf`** via the XDG symlink pass; a stale **`~/.tmux.conf`** shim is backed up out of the way so it cannot shadow the real config.
+- **Upstream workflow**: after pulling the `~/Projects/dotfiles` clone, run **`npm run config`** (or `master.sh`) to reconcile links on this machine.
 
 ## Maintainers
 

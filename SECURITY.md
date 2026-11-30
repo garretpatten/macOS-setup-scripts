@@ -6,9 +6,9 @@ Security fixes ship on the default branch (**`master`**). Consume this repositor
 
 ## Reporting a vulnerability
 
-Email **Garret Patten** at **<garret.patten@proton.me>** with:
+Report a vulnerability directly to the maintainer at [garret.patten@proton.me](mailto:garret.patten@proton.me) with:
 
-- Brief description of impact and suspected component (script path, downloader, Homebrew tap or cask, submodule).
+- Brief description of impact and suspected component (script path, downloader, Homebrew tap or cask, cloned repository).
 - Whether you believe it is remotely exploitable and any proof-of-concept you can safely share.
 
 You should receive acknowledgement of receipt; substantive updates align with remediation progress. If a finding is declined, reasoning will be given.

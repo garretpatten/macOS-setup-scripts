@@ -6,6 +6,8 @@
 
 # shellcheck source=utils.sh
 source "$(dirname "${BASH_SOURCE[0]}")/utils.sh"
+# shellcheck source=lib/dotfiles-install.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lib/dotfiles-install.sh"
 
 ROOT="$(dirname "${BASH_SOURCE[0]}")"
 IDIR="$ROOT/install"
@@ -28,6 +30,12 @@ main() {
             skip_pre_install=true
         fi
     done
+
+    # Config steps read from the standalone dotfiles clone; make sure it
+    # exists and record its path before anything links against it.
+    if ! ensure_dotfiles_clone; then
+        log_error "Failed to ensure the dotfiles clone at ~/Projects/dotfiles; config steps may be incomplete"
+    fi
 
     if ! $skip_pre_install; then
         run "$IDIR/pre-install.sh"

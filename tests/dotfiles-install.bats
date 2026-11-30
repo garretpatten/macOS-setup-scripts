@@ -1,7 +1,10 @@
 #!/usr/bin/env bats
-# Unit tests for src/scripts/lib/dotfiles-install.sh: tilde expansion,
-# backup-before-replace of existing ~/.config entries, symlink reuse,
-# and manifest parsing. Pure filesystem logic, so it runs on Linux.
+# Unit tests for src/scripts/lib/dotfiles-install.sh: standalone-clone
+# resolution (with on-demand cloning and test overrides), tilde expansion,
+# XDG symlinks and the opencode/ghostty hybrids, manifest link/file kinds,
+# the tmux shim retirement, and the ~/.machine_work flag prompt.
+# Pure filesystem logic, so it runs on Linux; the clone is seeded from
+# tests/fixtures/dotfiles so no network access is needed.
 # Each @test runs in its own subshell, so per-test mutations are fine.
 # The literal "~" arguments are deliberate: tilde expansion is what's tested.
 # shellcheck disable=SC2030,SC2031,SC2088
@@ -10,17 +13,8 @@ setup() {
     load helpers/setup
     common_setup
 
-    # Sandbox dotfiles source tree; the lib resolves $PROJECT_ROOT/src/dotfiles
-    # at call time, so point PROJECT_ROOT at the sandbox project.
-    DOTFILES_DIR="$SANDBOX/project/src/dotfiles"
-    mkdir -p "$DOTFILES_DIR/config/pip" "$DOTFILES_DIR/config/uv" "$DOTFILES_DIR/home/.cargo"
-    printf '[global]\nuploaded-prior-to = P7D\n' >"$DOTFILES_DIR/config/pip/pip.conf"
-    printf 'exclude-newer = "7 days"\n' >"$DOTFILES_DIR/config/uv/uv.toml"
-    printf 'min-release-age=7\n' >"$DOTFILES_DIR/home/.npmrc"
-    printf '[registry]\n' >"$DOTFILES_DIR/home/.cargo/config.toml"
-
-    PROJECT_ROOT="$SANDBOX/project"
-    export PROJECT_ROOT
+    # Model the real machine: dotfiles live in a standalone clone under HOME.
+    seed_dotfiles_clone
     export XDG_CONFIG_HOME="$HOME/.config"
 
     # shellcheck source=../src/scripts/lib/dotfiles-install.sh
@@ -52,12 +46,55 @@ teardown() {
     assert_output "~user"
 }
 
+# --- dotfiles_root / ensure_dotfiles_clone -----------------------------------
+
+@test "dotfiles_root returns the standalone clone at ~/Projects/dotfiles" {
+    run dotfiles_root
+    assert_success
+    assert_output "$HOME/Projects/dotfiles"
+}
+
+@test "dotfiles_root clones the dotfiles repo when the clone is missing" {
+    rm -rf "$HOME/Projects/dotfiles"
+    seed="$SANDBOX/dotfiles-seed"
+    cp -a "$TESTS_DIR/fixtures/dotfiles" "$seed"
+    # The git stub carries local seed content into the clone.
+    DOTFILES_REPO="$seed" run --separate-stderr dotfiles_root
+    assert_success
+    assert_output "$HOME/Projects/dotfiles"
+    assert_file_exists "$HOME/Projects/dotfiles/config/btop/btop.conf"
+    assert_file_contains "$STUB_CALL_LOG" "git clone $seed $HOME/Projects/dotfiles"
+}
+
+@test "dotfiles_root fails when the clone fails" {
+    rm -rf "$HOME/Projects/dotfiles"
+    GIT_STUB_CLONE_FAIL=1 run --separate-stderr dotfiles_root
+    assert_failure
+    assert_dir_not_exists "$HOME/Projects/dotfiles"
+}
+
+@test "dotfiles_root honors the DOTFILES_HOME override" {
+    DOTFILES_HOME="$SANDBOX/custom-dotfiles"
+    export DOTFILES_HOME
+    mkdir -p "$DOTFILES_HOME"
+    run dotfiles_root
+    assert_success
+    assert_output "$SANDBOX/custom-dotfiles"
+}
+
+@test "ensure_dotfiles_clone records the clone path in ~/.dotfiles_path" {
+    run ensure_dotfiles_clone
+    assert_success
+    assert_file_exists "$HOME/.dotfiles_path"
+    assert_file_contains "$HOME/.dotfiles_path" "$HOME/Projects/dotfiles"
+}
+
 # --- copy_dotfile_file -------------------------------------------------------
 
 @test "copy_dotfile_file copies a source file and creates its parent dirs" {
     run copy_dotfile_file "home/.npmrc" "~/.npmrc"
     assert_success
-    assert_files_equal "$DOTFILES_DIR/home/.npmrc" "$HOME/.npmrc"
+    assert_files_equal "$HOME/Projects/dotfiles/home/.npmrc" "$HOME/.npmrc"
 }
 
 @test "copy_dotfile_file expands ~ destinations into \$HOME" {
@@ -79,83 +116,226 @@ teardown() {
     assert_file_not_exists "$HOME/.npmrc"
 }
 
+# --- link_dotfile_file -------------------------------------------------------
+
+@test "link_dotfile_file symlinks from the clone" {
+    run link_dotfile_file "home/.zshrc" "~/.zshrc"
+    assert_success
+    assert_symlink_to "$HOME/Projects/dotfiles/home/.zshrc" "$HOME/.zshrc"
+    assert_file_contains "$HOME/.zshrc" "zshrc fixture"
+}
+
+@test "link_dotfile_file backs up an existing file then links" {
+    printf 'existing\n' >"$HOME/.zshrc"
+    run --separate-stderr link_dotfile_file "home/.zshrc" "~/.zshrc"
+    assert_success
+    assert_symlink_to "$HOME/Projects/dotfiles/home/.zshrc" "$HOME/.zshrc"
+    local bak
+    bak="$(find "$HOME" -maxdepth 1 -name '.zshrc.dotfiles-bak-*')"
+    assert_file_contains "$bak" "^existing$"
+}
+
+@test "link_dotfile_file is idempotent for a correct link" {
+    ln -s "$HOME/Projects/dotfiles/home/.zshrc" "$HOME/.zshrc"
+    run link_dotfile_file "home/.zshrc" "~/.zshrc"
+    assert_success
+    assert_symlink_to "$HOME/Projects/dotfiles/home/.zshrc" "$HOME/.zshrc"
+    assert_equal "$(find "$HOME" -maxdepth 1 -name '.zshrc*' | wc -l)" 1
+}
+
 # --- link_dotfiles_xdg_config_dirs -------------------------------------------
 
 @test "link_dotfiles_xdg_config_dirs symlinks every XDG config dir" {
     run link_dotfiles_xdg_config_dirs
     assert_success
-    assert_symlink_to "$DOTFILES_DIR/config/pip" "$HOME/.config/pip"
-    assert_symlink_to "$DOTFILES_DIR/config/uv" "$HOME/.config/uv"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/pip" "$XDG_CONFIG_HOME/pip"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/uv" "$XDG_CONFIG_HOME/uv"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/btop" "$XDG_CONFIG_HOME/btop"
+}
+
+@test "link_dotfiles_xdg_config_dirs skips the hybrid apps" {
+    run link_dotfiles_xdg_config_dirs
+    assert_success
+    assert_not_exists "$XDG_CONFIG_HOME/ghostty"
+    assert_not_exists "$XDG_CONFIG_HOME/opencode"
 }
 
 @test "link_dotfiles_xdg_config_dirs is idempotent across repeated runs" {
     link_dotfiles_xdg_config_dirs
     run link_dotfiles_xdg_config_dirs
     assert_success
-    assert_symlink_to "$DOTFILES_DIR/config/pip" "$HOME/.config/pip"
-    assert_symlink_to "$DOTFILES_DIR/config/uv" "$HOME/.config/uv"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/pip" "$XDG_CONFIG_HOME/pip"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/uv" "$XDG_CONFIG_HOME/uv"
 }
 
 @test "link_dotfiles_xdg_config_dirs backs up a colliding directory" {
-    mkdir -p "$HOME/.config/pip"
-    printf 'user data\n' >"$HOME/.config/pip/pip.conf"
+    mkdir -p "$XDG_CONFIG_HOME/pip"
+    printf 'user data\n' >"$XDG_CONFIG_HOME/pip/pip.conf"
 
-    run link_dotfiles_xdg_config_dirs
+    run --separate-stderr link_dotfiles_xdg_config_dirs
     assert_success
-    assert_symlink_to "$DOTFILES_DIR/config/pip" "$HOME/.config/pip"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/pip" "$XDG_CONFIG_HOME/pip"
 
     local bak
-    bak="$(find "$HOME/.config" -maxdepth 1 -name 'pip.dotfiles-bak-*')"
+    bak="$(find "$XDG_CONFIG_HOME" -maxdepth 1 -name 'pip.dotfiles-bak-*')"
     assert_file_contains "$bak/pip.conf" "^user data$"
 }
 
 @test "link_dotfiles_xdg_config_dirs replaces a symlink pointing elsewhere" {
-    mkdir -p "$HOME/.config" "$SANDBOX/other/pip"
-    ln -s "$SANDBOX/other/pip" "$HOME/.config/pip"
+    mkdir -p "$XDG_CONFIG_HOME" "$SANDBOX/other/pip"
+    ln -s "$SANDBOX/other/pip" "$XDG_CONFIG_HOME/pip"
 
     run link_dotfiles_xdg_config_dirs
     assert_success
-    assert_symlink_to "$DOTFILES_DIR/config/pip" "$HOME/.config/pip"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/pip" "$XDG_CONFIG_HOME/pip"
 }
 
 @test "link_dotfiles_xdg_config_dirs is a no-op without a dotfiles config dir" {
-    PROJECT_ROOT="$SANDBOX/empty-project"
-    mkdir -p "$PROJECT_ROOT"
+    rm -rf "$HOME/Projects/dotfiles/config"
 
     run link_dotfiles_xdg_config_dirs
     assert_success
-    assert_dir_not_exists "$HOME/.config"
+    assert_dir_not_exists "$XDG_CONFIG_HOME/pip"
+}
+
+# --- hybrids -----------------------------------------------------------------
+
+@test "link_opencode_hybrid links config entries into a real dir" {
+    run link_opencode_hybrid
+    assert_success
+    assert_dir_exists "$XDG_CONFIG_HOME/opencode"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/opencode/AGENTS.md" "$XDG_CONFIG_HOME/opencode/AGENTS.md"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/opencode/commands" "$XDG_CONFIG_HOME/opencode/commands"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/opencode/opencode.jsonc" "$XDG_CONFIG_HOME/opencode/opencode.jsonc"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/opencode/skills" "$XDG_CONFIG_HOME/opencode/skills"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/opencode/cli.json" "$XDG_CONFIG_HOME/opencode/cli.json"
+}
+
+@test "link_opencode_hybrid replaces a whole-dir symlink from an earlier layout" {
+    mkdir -p "$XDG_CONFIG_HOME"
+    ln -s "$HOME/Projects/dotfiles/config/opencode" "$XDG_CONFIG_HOME/opencode"
+    run link_opencode_hybrid
+    assert_success
+    assert_dir_exists "$XDG_CONFIG_HOME/opencode"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/opencode/cli.json" "$XDG_CONFIG_HOME/opencode/cli.json"
+}
+
+@test "link_ghostty_hybrid writes a real dir with an entry and themes link" {
+    run link_ghostty_hybrid
+    assert_success
+    assert_dir_exists "$XDG_CONFIG_HOME/ghostty"
+    assert_file_exists "$XDG_CONFIG_HOME/ghostty/config"
+    assert_file_contains "$XDG_CONFIG_HOME/ghostty/config" \
+        "config-file = $HOME/Projects/dotfiles/config/ghostty/base.conf"
+    assert_file_contains "$XDG_CONFIG_HOME/ghostty/config" \
+        "config-file = $HOME/Projects/dotfiles/config/ghostty/linux.conf"
+    assert_symlink_to "$HOME/Projects/dotfiles/config/ghostty/themes" "$XDG_CONFIG_HOME/ghostty/themes"
+}
+
+@test "link_ghostty_hybrid replaces a whole-dir symlink from an earlier layout" {
+    mkdir -p "$XDG_CONFIG_HOME"
+    ln -s "$HOME/Projects/dotfiles/config/ghostty" "$XDG_CONFIG_HOME/ghostty"
+    run link_ghostty_hybrid
+    assert_success
+    assert_dir_exists "$XDG_CONFIG_HOME/ghostty"
+    assert_file_exists "$XDG_CONFIG_HOME/ghostty/config"
+}
+
+# --- remove_tmux_shim --------------------------------------------------------
+
+@test "remove_tmux_shim backs up a stale ~/.tmux.conf" {
+    printf 'source-file old\n' >"$HOME/.tmux.conf"
+    run --separate-stderr remove_tmux_shim
+    assert_success
+    assert_not_exists "$HOME/.tmux.conf"
+    local bak
+    bak="$(find "$HOME" -maxdepth 1 -name '.tmux.conf.dotfiles-bak-*')"
+    assert_file_contains "$bak" "source-file old"
+}
+
+@test "remove_tmux_shim no-ops without a shim" {
+    run remove_tmux_shim
+    assert_success
+    assert_not_exists "$HOME/.tmux.conf"
+}
+
+# --- ensure_machine_work_flag -----------------------------------------------
+
+@test "ensure_machine_work_flag no-ops when stdin is not interactive" {
+    run bash -c 'source "$1"; ensure_machine_work_flag' \
+        _ "$REAL_SCRIPTS_DIR/lib/dotfiles-install.sh" </dev/null
+    assert_success
+    assert_not_exists "$HOME/.machine_work"
+}
+
+@test "ensure_machine_work_flag refreshes an existing flag without prompting" {
+    touch "$HOME/.machine_work"
+    run bash -c 'source "$1"; ensure_machine_work_flag' \
+        _ "$REAL_SCRIPTS_DIR/lib/dotfiles-install.sh" </dev/null
+    assert_success
+    assert_file_exists "$HOME/.machine_work"
+}
+
+@test "apply_machine_work_answer creates the flag for an affirmative answer" {
+    run apply_machine_work_answer y
+    assert_success
+    assert_file_exists "$HOME/.machine_work"
+    rm "$HOME/.machine_work"
+    run apply_machine_work_answer Yes
+    assert_success
+    assert_file_exists "$HOME/.machine_work"
+}
+
+@test "apply_machine_work_answer leaves other answers untouched" {
+    run apply_machine_work_answer n
+    assert_success
+    assert_not_exists "$HOME/.machine_work"
+
+    run apply_machine_work_answer ""
+    assert_success
+    assert_not_exists "$HOME/.machine_work"
 }
 
 # --- install_dotfiles_from_manifest ------------------------------------------
 
-@test "install_dotfiles_from_manifest copies every file entry" {
+@test "install_dotfiles_from_manifest links link entries and copies file entries" {
     local manifest="$SANDBOX/dotfiles.manifest"
     cat >"$manifest" <<'MANIFEST'
+# A comment line
+
+link home/.zshrc ~/.zshrc
+link home/.cargo/config.toml ~/.cargo/config.toml
 file home/.npmrc ~/.npmrc
-file home/.cargo/config.toml ~/.cargo/config.toml
 MANIFEST
 
     run install_dotfiles_from_manifest "$manifest"
     assert_success
-    assert_files_equal "$DOTFILES_DIR/home/.npmrc" "$HOME/.npmrc"
-    assert_files_equal "$DOTFILES_DIR/home/.cargo/config.toml" "$HOME/.cargo/config.toml"
+    assert_symlink_to "$HOME/Projects/dotfiles/home/.zshrc" "$HOME/.zshrc"
+    assert_symlink_to "$HOME/Projects/dotfiles/home/.cargo/config.toml" "$HOME/.cargo/config.toml"
+    assert_files_equal "$HOME/Projects/dotfiles/home/.npmrc" "$HOME/.npmrc"
 }
 
-@test "install_dotfiles_from_manifest ignores comments, blanks, and non-file kinds" {
+@test "install_dotfiles_from_manifest ignores comments, blanks, and unknown kinds" {
     local manifest="$SANDBOX/dotfiles.manifest"
     cat >"$manifest" <<'MANIFEST'
 # A comment line
 
 file home/.npmrc ~/.npmrc
-link home/.vimrc ~/.vimrc
+unknown home/.vimrc ~/.vimrc
 MANIFEST
 
     run install_dotfiles_from_manifest "$manifest"
     assert_success
     assert_file_exists "$HOME/.npmrc"
-    # Only `file` entries copy: no ~/.vimrc, and nothing was created for the
-    # blank line.
+    # Only the `file` entry ran: nothing was created for the unknown kind
+    # or the blank line.
     assert_file_not_exists "$HOME/.vimrc"
-    assert_equal "$(find "$HOME" -mindepth 1 -maxdepth 1 | wc -l)" 1
+}
+
+@test "install_dotfiles_from_manifest reports a failed entry" {
+    local manifest="$SANDBOX/dotfiles.manifest"
+    printf 'file home/does-not-exist ~/.nope\n' >"$manifest"
+
+    run install_dotfiles_from_manifest "$manifest"
+    assert_failure
 }
