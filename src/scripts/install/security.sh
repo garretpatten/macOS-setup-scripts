@@ -27,7 +27,11 @@ run_safe_retry brew install --cask burp-suite
 # Re-add a direct download from https://github.com/zaproxy/zaproxy/releases
 # if the cask is not resurrected.
 
-run_safe bash -c 'curl -fsSL https://proton.me/download/pass-cli/install.sh | bash'
+# The Proton Pass CLI install script is gated by the same proton-pass
+# identifier as the cask: skipped on work machines (licensing/policy).
+if should_install_app proton-pass; then
+    run_safe bash -c 'curl -fsSL https://proton.me/download/pass-cli/install.sh | bash'
+fi
 
 ensure_directory "$HOME/Hacking"
 

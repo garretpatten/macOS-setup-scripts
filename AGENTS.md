@@ -80,10 +80,11 @@ not a work machine), and CI or any non-interactive run never creates it.
 Nothing ever removes it. The install side consumes the same flag through
 `src/scripts/lib/machine.sh`: on a work machine `should_install_app` filters
 the personal apps on the central skip list out of the `brew install` lines
-(install-time only — nothing is uninstalled, and there is no CLI/env
-override), logging each skip as a plain `Skipping <app> (work machine)` line
-that must never carry an `[ERROR]` prefix, so the CI error-log judging is
-unaffected.
+(and the Proton Pass CLI install script in `install/security.sh`, gated by
+the same `proton-pass` identifier) — install-time only, nothing is
+uninstalled, no CLI/env override — logging each skip as a plain
+`Skipping <app> (work machine)` line that must never carry an `[ERROR]`
+prefix, so the CI error-log judging is unaffected.
 
 ## Shell script conventions
 
