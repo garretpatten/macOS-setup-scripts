@@ -42,8 +42,10 @@ run_install_script() {
     run_install_script cli
     assert_success
     # The tldr stub is on PATH, so the tealdeer guard resolves without brew.
+    # gstreamer is HEAVY: the first smoke run's timing log showed it
+    # dominates this script's pour time.
     run cat "$STUB_CALL_LOG"
-    assert_output "brew install bat ripgrep jq fzf gstreamer"
+    assert_output "brew install bat ripgrep jq fzf"
     assert_file_empty "$FIXTURE_ERROR_LOG"
 }
 

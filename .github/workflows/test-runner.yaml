@@ -161,14 +161,15 @@ jobs:
           # package. The list matches the smoke CORE set: one or two
           # packages per install category. Casks ship only an app bundle
           # (no linked binary), so a `brew list` probe works for both
-          # formulae and casks.
+          # formulae and casks. gstreamer is verified only in the full job:
+          # it is HEAVY-tier in cli.sh.
           installed_formulas=$(brew list --formula)
           installed_casks=$(brew list --cask)
           missing=0
           for pkg in \
               ripgrep jq \
               neovim gh visual-studio-code src-cli \
-              gstreamer vlc \
+              vlc \
               raycast google-chrome zoom \
               nmap signal \
               tmux zsh ghostty \

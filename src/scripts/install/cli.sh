@@ -14,6 +14,8 @@ if [[ -z "${SMOKE_MODE:-}" ]]; then
     run_safe brew link ffmpeg-full imagemagick-full -f --overwrite
 else
     # Smoke profile: keep one real formula line so the pour mechanism stays
-    # exercised without the heavy media/compilers.
-    run_safe_retry brew install bat ripgrep jq fzf gstreamer
+    # exercised without the heavy media/compilers. gstreamer stays in the
+    # HEAVY tier: the first smoke run's timing log showed it dominates this
+    # script's pour time and nothing config-side depends on it.
+    run_safe_retry brew install bat ripgrep jq fzf
 fi
