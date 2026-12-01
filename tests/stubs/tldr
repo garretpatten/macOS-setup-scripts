@@ -1,0 +1,8 @@
+#!/bin/bash
+# Fake tldr for unit tests. Records its arguments in $STUB_CALL_LOG and
+# succeeds, so post-install.sh's `command -v tldr` guard is deterministic
+# regardless of whether the test machine has the real tldr/tealdeer.
+# CI runners and local machines without tealdeer behave the same way.
+
+echo "tldr $*" >>"${STUB_CALL_LOG:-/dev/null}"
+exit 0

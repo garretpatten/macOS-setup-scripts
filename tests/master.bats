@@ -4,7 +4,7 @@
 # master.sh defines run(), which would shadow bats' own run when sourced into
 # the test shell, so master.sh is sourced inside a child bash instead.
 # Each @test runs in its own subshell, so per-test variable changes are intentional.
-# shellcheck disable=SC2030,SC2031
+# shellcheck disable=SC2030,SC2031,SC2016
 
 setup() {
     load helpers/setup
@@ -65,6 +65,38 @@ master_run() {
     assert_line --index 0 install/pre-install.sh
     assert_line --index 1 config/system-config.sh
     assert_equal "${#lines[@]}" 15
+}
+
+@test "main --ci exports MACOS_SETUP_CI to the leaf scripts" {
+    run bash -c 'source "$1"; shift; OSTYPE="darwin23"; main "$@"; printf "MACOS_SETUP_CI=%s\n" "${MACOS_SETUP_CI:-}"' \
+        _ "$FIXTURE_SCRIPTS_DIR/master.sh" --ci
+    assert_success
+    assert_line "MACOS_SETUP_CI=1"
+}
+
+@test "main --smoke implies --ci: pre-install.sh is skipped and SMOKE_MODE is exported" {
+    run bash -c 'source "$1"; shift; OSTYPE="darwin23"; main "$@"; printf "SMOKE_MODE=%s\n" "${SMOKE_MODE:-}"' \
+        _ "$FIXTURE_SCRIPTS_DIR/master.sh" --smoke
+    assert_success
+    assert_line "SMOKE_MODE=1"
+
+    run cat "$CALL_LOG"
+    refute_line install/pre-install.sh
+    assert_line --index 0 config/system-config.sh
+    assert_equal "${#lines[@]}" 14
+}
+
+@test "main --ci --smoke exports SMOKE_MODE and MACOS_SETUP_CI together" {
+    # The smoke CI job passes both flags: SMOKE_MODE selects the CORE tier
+    # in leaf scripts, MACOS_SETUP_CI skips colima and the post-install
+    # brew refresh.
+    run bash -c 'source "$1"; shift; OSTYPE="darwin23"; main "$@"; printf "SMOKE_MODE=%s MACOS_SETUP_CI=%s\n" "${SMOKE_MODE:-}" "${MACOS_SETUP_CI:-}"' \
+        _ "$FIXTURE_SCRIPTS_DIR/master.sh" --ci --smoke
+    assert_success
+    assert_line "SMOKE_MODE=1 MACOS_SETUP_CI=1"
+
+    run cat "$CALL_LOG"
+    refute_line install/pre-install.sh
 }
 
 @test "config/shell.sh is run with zsh" {

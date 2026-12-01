@@ -137,7 +137,7 @@ seed_dev_stubs() {
     run_install_script media
     assert_success
     assert_file_contains "$STUB_CALL_LOG" "^brew install --cask brave-browser duckduckgo spotify vlc$"
-    assert_file_contains "$STUB_CALL_LOG" "^brew install gstreamer$"
+    # gstreamer comes from cli.sh; the duplicate media.sh line is gone.
     assert_file_empty "$FIXTURE_ERROR_LOG"
 }
 
@@ -187,7 +187,6 @@ seed_dev_stubs() {
 
     run cat "$STUB_CALL_LOG"
     assert_line "brew install --cask vlc"
-    assert_line "brew install gstreamer"
     refute_line --regexp 'brave-browser'
     refute_line --regexp 'duckduckgo'
     refute_line --regexp 'spotify'

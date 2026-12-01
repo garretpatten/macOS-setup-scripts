@@ -12,6 +12,11 @@ productivity_casks=(
     balenaetcher bruno google-chrome google-gemini keepassxc
     notion proton-drive proton-mail
 )
+# Smoke profile: keep google-chrome (the workflow verifies its app bundle)
+# without the rest.
+if [[ -n "${SMOKE_MODE:-}" ]]; then
+    productivity_casks=(google-chrome)
+fi
 installable=()
 for app in "${productivity_casks[@]}"; do
     if should_install_app "$app"; then
@@ -26,7 +31,9 @@ fi
 # libreoffice fails on its own line because documentfoundation occasionally
 # re-uploads a stable DMG, leaving the cask's sha256 stale until Homebrew
 # bumps it; the CI error-log check tolerates that self-healing failure.
-run_safe_retry brew install --cask libreoffice
+if [[ -z "${SMOKE_MODE:-}" ]]; then
+    run_safe_retry brew install --cask libreoffice
+fi
 # zoom's package postinstall auto-launches the app; when brew cannot quit it
 # (no Apple Events permission on CI runners) the command exits non-zero even
 # though the install succeeded, so it fails on its own line.

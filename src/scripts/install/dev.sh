@@ -6,44 +6,57 @@ source "$(dirname "$0")/../utils.sh"
 # shellcheck source=../lib/machine.sh
 source "$(dirname "$0")/../lib/machine.sh"
 
-run_safe_retry brew install node python@3.12 ruby go colima docker docker-compose gh neovim podman \
-    semgrep shellcheck tree-sitter tree-sitter-cli angular-cli \
-    bash-language-server lua-language-server pyright typescript-language-server yaml-language-server \
-    php composer lua luarocks openjdk julia containerd lazydocker
-# Per-package work-machine gate (src/scripts/lib/machine.sh): skipped apps
-# are dropped from the brew line instead of skipping whole lines.
-dev_casks=(ollama postman visual-studio-code)
-installable=()
-for app in "${dev_casks[@]}"; do
-    if should_install_app "$app"; then
-        installable+=("$app")
+# Smoke profile: keep one formula line, one cask, the src-cli tap, the nvm
+# curl|bash installer, and the packer.nvim git clone so every install
+# mechanism stays exercised; the heavy language runtimes, containers, and
+# extra tooling run only in full mode.
+if [[ -n "${SMOKE_MODE:-}" ]]; then
+    run_safe_retry brew install node gh neovim shellcheck
+    run_safe_retry brew install --cask visual-studio-code
+else
+    run_safe_retry brew install node python@3.12 ruby go colima docker docker-compose gh neovim podman \
+        semgrep shellcheck tree-sitter tree-sitter-cli angular-cli \
+        bash-language-server lua-language-server pyright typescript-language-server yaml-language-server \
+        php composer lua luarocks openjdk julia containerd lazydocker
+    # Per-package work-machine gate (src/scripts/lib/machine.sh): skipped apps
+    # are dropped from the brew line instead of skipping whole lines.
+    dev_casks=(ollama postman visual-studio-code)
+    installable=()
+    for app in "${dev_casks[@]}"; do
+        if should_install_app "$app"; then
+            installable+=("$app")
+        fi
+    done
+    if ((${#installable[@]} > 0)); then
+        run_safe_retry brew install --cask "${installable[@]}"
     fi
-done
-if ((${#installable[@]} > 0)); then
-    run_safe_retry brew install --cask "${installable[@]}"
 fi
 # The sourcegraph/app tap and the homebrew-core src-cli formula are gone;
 # sourcegraph/src-cli/src-cli is Sourcegraph's documented tap.
 run_safe_retry brew install sourcegraph/src-cli/src-cli
 
-if [[ ! -e /Library/Java/JavaVirtualMachines/openjdk.jdk ]]; then
-    run_safe sudo ln -sfn "$(brew --prefix openjdk)/libexec/openjdk.jdk" /Library/Java/JavaVirtualMachines/openjdk.jdk
+if [[ -z "${SMOKE_MODE:-}" ]]; then
+    if [[ ! -e /Library/Java/JavaVirtualMachines/openjdk.jdk ]]; then
+        run_safe sudo ln -sfn "$(brew --prefix openjdk)/libexec/openjdk.jdk" /Library/Java/JavaVirtualMachines/openjdk.jdk
+    fi
 fi
 
 run_safe bash -c 'curl -sSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh | bash'
 
-run_safe npm install -g @vue/cli
+if [[ -z "${SMOKE_MODE:-}" ]]; then
+    run_safe npm install -g @vue/cli
 
-if [[ ! -f "$HOME/.cargo/env" ]]; then
-    run_safe bash -c 'curl --proto =https --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y'
-fi
+    if [[ ! -f "$HOME/.cargo/env" ]]; then
+        run_safe bash -c 'curl --proto =https --tlsv1.2 -sSf https://sh.rustup.rs | sh -s -- -y'
+    fi
 
-if ! command -v cursor >/dev/null 2>&1; then
-    run_safe bash -c 'curl -fsSL https://cursor.com/install | bash'
-fi
+    if ! command -v cursor >/dev/null 2>&1; then
+        run_safe bash -c 'curl -fsSL https://cursor.com/install | bash'
+    fi
 
-if command -v gem >/dev/null 2>&1; then
-    run_safe gem install --user-install solargraph
+    if command -v gem >/dev/null 2>&1; then
+        run_safe gem install --user-install solargraph
+    fi
 fi
 
 if [[ ! -d "$HOME/.local/share/nvim/site/pack/packer/start/packer.nvim" ]]; then
@@ -57,7 +70,11 @@ fi
 # prompt; an exported GITHUB_TOKEN unlocks private repositories. Best-effort
 # like the other installs: clone-all logs per-repo failures itself, so a
 # failed run (hosted runners have no credentials for private repos) is
-# reported without aborting the rest of provisioning.
-# shellcheck source=../lib/projects.sh
-source "$(dirname "$0")/../lib/projects.sh"
-run_safe run_clone_all
+# reported without aborting the rest of provisioning. Skipped in smoke mode:
+# hosted runners have no credentials, so it is a guaranteed tolerated-failure
+# path that would burn smoke minutes and API rate limits.
+if [[ -z "${SMOKE_MODE:-}" ]]; then
+    # shellcheck source=../lib/projects.sh
+    source "$(dirname "$0")/../lib/projects.sh"
+    run_safe run_clone_all
+fi
