@@ -141,7 +141,7 @@ macOS-setup-scripts/
 │   │   │   ├── cli.sh         # CLI formulas
 │   │   │   ├── media.sh       # Media casks
 │   │   │   ├── productivity.sh
-│   │   │   ├── dev.sh         # Dev formulas/casks, NVM, packer.nvim, clone-all
+│   │   │   ├── dev.sh         # Dev formulas/casks, NVM, opencode CLI, clone-all
 │   │   │   ├── security.sh    # Security packages, Proton Pass installer, clones
 │   │   │   ├── shell.sh       # Terminal fonts, Ghostty, tmux, Oh My Posh, etc.
 │   │   │   └── post-install.sh# brew update / upgrade / cleanup
@@ -149,7 +149,7 @@ macOS-setup-scripts/
 │   │       ├── system-config.sh  # defaults write, firewall, pmset; restarts services
 │   │       ├── organizeHome.sh   # Home directory layout
 │   │       ├── dotfiles.sh       # Symlink/links from the ~/Projects/dotfiles clone
-│   │       ├── dotfiles.manifest # Home-directory link entries (and copy-if-missing files)
+│   │       ├── dotfiles.manifest # Home-directory link entries, copy-if-missing files, and pinned url downloads
 │   │       ├── dev.sh            # Dotfiles, global git config, colima start
 │   │       ├── validate-config.sh # Assert the dotfiles tier model + cooldown configs
 │   │       ├── shell.sh          # Default login shell (chsh)
@@ -170,9 +170,9 @@ Dotfiles are **not stored in this repository**: provisioning keeps a standalone 
 2. `config/system-config.sh` — macOS preferences and security-related system settings
 3. `config/organizeHome.sh` — home directory layout
 4. `install/cli.sh`, `install/media.sh`, `install/productivity.sh` — category installs
-5. `install/dev.sh` — development Homebrew stack, NVM, `packer.nvim`, clone-all (every garretpatten repo into `~/Projects`)
-6. `config/dev.sh` — dotfiles (XDG symlinks + home-file links from the clone), global Git settings, `colima start`
-7. `config/validate-config.sh` — assert the dotfiles tier model and package supply-chain cooldown configs are provisioned
+5. `install/dev.sh` — development Homebrew stack, NVM, opencode CLI, clone-all (every garretpatten repo into `~/Projects`)
+6. `config/dev.sh` — dotfiles (XDG symlinks + home-file links from the clone), global Git settings (always-ensure parity writes), desktop picture, `colima start`
+7. `config/validate-config.sh` — assert the dotfiles tier model, package supply-chain cooldown configs, git identity parity, and the manifest url wallpaper are provisioned
 8. `install/security.sh` — security packages, Proton Pass installer, `~/Hacking` clones
 9. `install/shell.sh` — shell/terminal Homebrew packages
 10. `install/post-install.sh` — `brew` maintenance
@@ -213,8 +213,8 @@ Adjust `config/system-config.sh` if you prefer stricter security (for example ke
 
 Tests come in two layers:
 
-- **Unit tests** (`tests/*.bats`, [bats-core](https://github.com/bats-core/bats-core)): fast, pure Bash and filesystem checks for `utils.sh` helpers, `lib/dotfiles-install.sh` and `lib/projects.sh` (against a sandboxed `~/Projects/dotfiles` clone seeded from `tests/fixtures/dotfiles` — no network), and the `run-install.sh` / `run-config.sh` / `master.sh` orchestration (step order, `--ci`, `--smoke`, clone ensuring, error logging), plus the leaf install scripts' CORE/HEAVY `--smoke` tiers (`smoke-mode.bats`) and the work-machine gate (`machine.bats`) with fake `brew`/`git`/`curl`/`defaults`/`sudo`/`pmset`/`tldr` binaries. Each test runs in a `mktemp -d` sandbox with `HOME` pointed into it, fake binaries from `tests/stubs/`, and a sandbox `src/scripts` tree whose child scripts only record that they ran. Nothing touches Homebrew or `defaults`, so they run on Linux or macOS.
-- **Smoke profile** (`master.sh --ci --smoke` on `macos-latest`, every push/PR): each install script's CORE tier only — one formula pour, one cask per category, both third-party taps (`src-cli`, `oh-my-posh`), one `curl | bash` installer (nvm), one git clone (packer.nvim) — plus the entire config side. ~5–7 min of in-job time instead of the ~27 min full provision.
+- **Unit tests** (`tests/*.bats`, [bats-core](https://github.com/bats-core/bats-core)): fast, pure Bash and filesystem checks for `utils.sh` helpers, `lib/dotfiles-install.sh` and `lib/projects.sh` (against a sandboxed `~/Projects/dotfiles` clone seeded from `tests/fixtures/dotfiles` — no network), and the `run-install.sh` / `run-config.sh` / `master.sh` orchestration (step order, `--ci`, `--smoke`, clone ensuring, error logging), plus the leaf install scripts' CORE/HEAVY `--smoke` tiers (`smoke-mode.bats`) and the work-machine gate (`machine.bats`) with fake `brew`/`git`/`curl`/`defaults`/`sudo`/`pmset`/`osascript`/`tldr` binaries. Each test runs in a `mktemp -d` sandbox with `HOME` pointed into it, fake binaries from `tests/stubs/`, and a sandbox `src/scripts` tree whose child scripts only record that they ran. Nothing touches Homebrew or `defaults`, so they run on Linux or macOS.
+- **Smoke profile** (`master.sh --ci --smoke` on `macos-latest`, every push/PR): each install script's CORE tier only — one formula pour, one cask per category, both third-party taps (`src-cli`, `oh-my-posh`), two `curl | bash` installers (nvm, opencode CLI) — plus the entire config side. ~5–7 min of in-job time instead of the ~27 min full provision.
 - **Full provision** (`master.sh --ci` on `macos-latest`, weekly schedule + `workflow_dispatch`): the complete workstation provision, which is the only coverage for the heavy brew side effects; the workflow judges the run from the structured `[ERROR]` lines in `setup_errors.log` and checks a per-category sample of installed packages.
 
 Run the unit tests locally (`npm test`, or `bats tests/` directly):
@@ -276,7 +276,7 @@ Illustrative list; see each script under `src/scripts/install/` and `src/scripts
 
 #### CLI tools (`install/cli.sh`)
 
-bat, btop, curl, eza, fastfetch, fd, ffmpeg-full, fzf, git, htop, imagemagick-full, jq, lazygit, poppler, resvg, ripgrep, sevenzip, vim, wget, yazi, zoxide — **fd** and **ripgrep** also support Neovim Telescope — then `brew link ffmpeg-full imagemagick-full -f --overwrite` so the `-full` kegs’ binaries are linked
+bat, age, btop, curl, eza, fastfetch, fd, ffmpeg-full, fzf, git, htop, imagemagick-full, jq, lazygit, poppler, resvg, ripgrep, sevenzip, vim, wget, yazi, zoxide — **fd** and **ripgrep** also support Neovim Telescope — then `brew link ffmpeg-full imagemagick-full -f --overwrite` so the `-full` kegs’ binaries are linked
 
 #### Media (`install/media.sh`)
 
@@ -285,15 +285,16 @@ Brave Browser, DuckDuckGo, Spotify, VLC
 #### Productivity (`install/productivity.sh`)
 
 - **Homebrew casks**: Balena Etcher, Bruno, Google Chrome,
-  Google Gemini (desktop), Notion, Proton Drive, Proton Mail, Zoom
+  Google Gemini (desktop), Grok Bot, KeepassXC, Notion, Obsidian, Proton
+  Drive, Proton Mail, Standard Notes, Steam, Zoom
 - **Homebrew formula**: Raycast
 
 #### Development (`install/dev.sh`)
 
 - **Homebrew formulas**: Node, Python 3.12, Ruby, Go, Colima, Docker, Docker Compose, GitHub CLI (`gh`), Neovim, Podman, Semgrep, ShellCheck, Tree-sitter, Tree-sitter CLI, Angular CLI
 - **Homebrew casks**: Postman, Visual Studio Code
-- **Other Homebrew**: Sourcegraph app (from `sourcegraph/app` tap), Sourcegraph CLI (`src-cli`)
-- **Also**: NVM (official install script), `packer.nvim` clone for Neovim, and project cloning — every non-archived [garretpatten](https://github.com/garretpatten) repository (dotfiles included) is cloned into `~/Projects` by delegating to [`git-scripts/clone-all.sh`](https://github.com/garretpatten/system-scripts) (bootstrapped on demand), skipping what already exists; `GITHUB_TOKEN` (when exported) unlocks private repositories
+- **Other Homebrew**: Sourcegraph CLI (`src-cli` from `sourcegraph/src-cli`)
+- **Also**: NVM (official install script), the **opencode CLI** (official `curl | bash` installer, skipped when `~/.opencode/bin/opencode` already exists; PATH arrives via the dotfiles `.zshrc`), and project cloning — every non-archived [garretpatten](https://github.com/garretpatten) repository (dotfiles included) is cloned into `~/Projects` by delegating to [`git-scripts/clone-all.sh`](https://github.com/garretpatten/system-scripts) (bootstrapped on demand), skipping what already exists; `GITHUB_TOKEN` (when exported) unlocks private repositories
 - **Neovim / Mason host runtimes** (also used outside the editor): **Node** and **Python 3.12** for npm- and pip-based Mason tools; **Ruby** (keg-only Homebrew Ruby for `gem install`, e.g. Solargraph); **Go** for Go-based Mason tools (`gopls`, `shfmt`, etc.); **Tree-sitter CLI** to compile Treesitter parsers from source (distinct from the `tree-sitter` library formula). **fd** and **ripgrep** for Telescope are installed in `install/cli.sh`.
 
 #### Security (`install/security.sh`)
@@ -315,7 +316,7 @@ Brave Browser, DuckDuckGo, Spotify, VLC
 
 #### System defaults (`config/system-config.sh`)
 
-- Firewall, stealth mode, guest account, Software Update and `pmset` behavior (no Homebrew packages)
+- Firewall, stealth mode, guest account, Software Update and `pmset` behavior (`displaysleep 0`: the display never auto-sleeps, mirroring ubuntu's `idle-delay 0`)
 
 #### Home layout (`config/organizeHome.sh`)
 
@@ -327,11 +328,11 @@ Dotfiles live once, as a standalone clone at **`~/Projects/dotfiles`** (cloned o
 
 #### Development (`config/dev.sh`)
 
-Runs `config/dotfiles.sh`, seeds global Git settings when `~/.gitconfig` is absent, `colima start`
+Runs `config/dotfiles.sh`, then always-ensure global Git settings (idempotent writes so machines with an existing `~/.gitconfig` converge — `osxkeychain` base helper, `init.defaultBranch master`, GPG signing with `user.signingkey 64E5152761C10A3B`, and per-URL `gh auth git-credential` helpers for github.com/gist with `useHttpPath`), sets the desktop picture from the manifest wallpaper asset when it exists (skipped in CI), and `colima start`
 
 #### Config validation (`config/validate-config.sh`)
 
-Asserts the dotfiles tier model (Tier-1 `~/.config` symlinks, the `opencode`/`ghostty` hybrid entries, home-file links — all resolving into the `~/Projects/dotfiles` clone) and the 7-day package supply-chain cooldown configs (npm, pip, uv, cargo) present in the clone, declared in `config/dotfiles.manifest`, and provisioned into `$HOME` — accepting the work-machine targets (work npmrc/opencode variants, per-entry opencode skills, no githooks link) where **`~/.machine_work`** exists. Exits non-zero and logs to `setup_errors.log` when anything is missing
+Asserts the dotfiles tier model (Tier-1 `~/.config` symlinks, the `opencode`/`ghostty` hybrid entries, home-file links — all resolving into the `~/Projects/dotfiles` clone) and the 7-day package supply-chain cooldown configs (npm, pip, uv, cargo, bundler) present in the clone, declared in `config/dotfiles.manifest`, and provisioned into `$HOME` — accepting the work-machine targets (work npmrc/opencode variants, per-entry opencode skills, no githooks link) where **`~/.machine_work`** exists — plus the direct provisioning outcomes: the git identity parity settings, the manifest url wallpaper asset, and the opencode CLI binary. Exits non-zero and logs to `setup_errors.log` when anything is missing
 
 #### Shell and terminal (`config/shell.sh`)
 

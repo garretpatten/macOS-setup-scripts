@@ -42,10 +42,32 @@ fi
 if [[ "$1" == config && "$2" == --global ]]; then
     state="${GIT_STUB_STATE:-${SANDBOX:-/tmp}/git-config.state}"
     touch "$state"
-    if [[ $# -ge 4 ]]; then
-        printf '%s\n' "$3=$4" >>"$state"
+    # Skip operation flags (--replace-all, --add, --get, ...) between --global
+    # and the key, mirroring real git's argument shape. --add appends a value;
+    # any other write replaces the key's values (single-value semantics).
+    args=("$@")
+    idx=2
+    op=""
+    while [[ -n "${args[idx]:-}" && "${args[idx]}" == --* ]]; do
+        op="$op ${args[idx]}"
+        idx=$((idx + 1))
+    done
+    key="${args[idx]:-}"
+    value="${args[idx + 1]:-}"
+    # A value arg present after the key (even an empty string) is a write;
+    # no arg after the key is a read.
+    if [[ -n "${args[idx + 1]+x}" ]]; then
+        if [[ "$op" == *--add* ]]; then
+            printf '%s\n' "$key=$value" >>"$state"
+        else
+            grep -v "^$key=" "$state" >"$state.tmp" || true
+            mv "$state.tmp" "$state"
+            printf '%s\n' "$key=$value" >>"$state"
+        fi
+        exit 0
     fi
-    # A read (`git config --global <key>`) exits 1 unless the key is set,
-    # mirroring real git's "key unknown" behavior.
-    grep -q "^$3=" "$state"
+    # A read (`git config --global [--get|--get-all] <key>`) prints the
+    # key's values and exits 1 when the key is unset, like real git.
+    grep "^$key=" "$state" | sed 's/^[^=]*=//'
+    grep -q "^$key=" "$state"
 fi

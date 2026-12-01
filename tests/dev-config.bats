@@ -1,8 +1,9 @@
 #!/usr/bin/env bats
 # Unit tests for src/scripts/config/dev.sh: dotfiles.sh ordering, git config
-# branching on core.hooksPath and ~/.gitconfig (via a stateful git stub), and
-# failure logging. Each @test runs in its own subshell, so per-test variable
-# changes are intentional.
+# branching on core.hooksPath plus the always-ensure identity writes (via a
+# stateful git stub), the desktop-picture setter, and failure logging. Each
+# @test runs in its own subshell, so per-test variable changes are
+# intentional.
 # shellcheck disable=SC2030,SC2031
 
 setup() {
@@ -58,22 +59,16 @@ dev_main() {
         "^git config --global core.hooksPath $HOME/.config/githooks$"
 }
 
-@test "main skips git identity when hooksPath and ~/.gitconfig exist" {
-    touch "$HOME/.gitconfig"
+@test "main keeps an existing core.hooksPath" {
     printf 'core.hooksPath=/custom\n' >"$GIT_STUB_STATE"
 
     run dev_main
     assert_success
-    # The hooksPath probe still ran, but no `config --global` write did: the
-    # stub state is unchanged and no identity key was added.
-    assert_equal "$(grep -c '^git config --global' "$STUB_CALL_LOG")" 1
+    # The valueless read probe ran, but the value was never overwritten.
+    assert_file_contains "$STUB_CALL_LOG" "^git config --global core.hooksPath$"
+    run cat "$STUB_CALL_LOG"
+    refute_line --regexp "^git config --global core.hooksPath .*githooks$"
     assert_file_contains "$GIT_STUB_STATE" "^core.hooksPath=/custom$"
-    assert_file_not_contains "$GIT_STUB_STATE" "user.email"
-    # dotfiles.sh and colima start still ran (the colima stub fails, so its
-    # run_safe failure is logged and the run continues).
-    assert_file_contains "$CALL_LOG" "^config/dotfiles.sh$"
-    assert_file_contains "$FIXTURE_ERROR_LOG" \
-        "\[ERROR\] Command failed: colima start"
 }
 
 @test "MACOS_SETUP_CI=1 skips colima start" {
@@ -93,13 +88,77 @@ dev_main() {
 @test "main writes the git identity into a fresh home" {
     run dev_main
     assert_success
-    assert_file_contains "$GIT_STUB_STATE" '^credential.helper=store$'
+    assert_file_contains "$GIT_STUB_STATE" '^credential.helper=osxkeychain$'
     assert_file_contains "$GIT_STUB_STATE" '^http.postBuffer=157286400$'
     assert_file_contains "$GIT_STUB_STATE" '^pack.window=1$'
     assert_file_contains "$GIT_STUB_STATE" '^user.email=garret.patten@proton.me$'
     assert_file_contains "$GIT_STUB_STATE" '^user.name=Garret Patten$'
     assert_file_contains "$GIT_STUB_STATE" '^pull.rebase=false$'
-    assert_file_contains "$GIT_STUB_STATE" '^init.defaultBranch=main$'
+    assert_file_contains "$GIT_STUB_STATE" '^init.defaultBranch=master$'
+    assert_file_contains "$GIT_STUB_STATE" '^user.signingkey=64E5152761C10A3B$'
+    assert_file_contains "$GIT_STUB_STATE" '^commit.gpgsign=true$'
+    assert_file_contains "$GIT_STUB_STATE" \
+        '^credential.https://github.com.useHttpPath=true$'
+    # The empty-string reset stays first so it overrides the Keychain
+    # helper for github.com only; the gh path is resolved at run time, so
+    # accept any absolute or PATH-based gh.
+    assert_file_contains "$GIT_STUB_STATE" \
+        '^credential.https://github.com.helper=$'
+    assert_file_contains "$GIT_STUB_STATE" \
+        '^credential.https://github.com.helper=!.*gh auth git-credential$'
+    assert_file_contains "$GIT_STUB_STATE" \
+        '^credential.https://gist.github.com.helper=$'
+    assert_file_contains "$GIT_STUB_STATE" \
+        '^credential.https://gist.github.com.helper=!.*gh auth git-credential$'
+    assert_file_contains "$GIT_STUB_STATE" \
+        "^core.hooksPath=$HOME/.config/githooks$"
+}
+
+@test "main resolves the gh helper to the absolute gh path when present" {
+    mkdir -p "$SANDBOX/bin"
+    printf '#!/bin/bash\n' >"$SANDBOX/bin/gh"
+    chmod +x "$SANDBOX/bin/gh"
+    PATH="$SANDBOX/bin:$PATH" run dev_main
+    assert_success
+    assert_file_contains "$GIT_STUB_STATE" \
+        "^credential.https://github.com.helper=!$SANDBOX/bin/gh auth git-credential$"
+}
+
+@test "main converges the identity on a machine with an existing ~/.gitconfig" {
+    touch "$HOME/.gitconfig"
+    run dev_main
+    assert_success
+    # Always-ensure: the parity keys are written even though ~/.gitconfig
+    # already exists (the old write-only-if-missing anti-pattern).
+    assert_file_contains "$GIT_STUB_STATE" '^init.defaultBranch=master$'
+    assert_file_contains "$GIT_STUB_STATE" '^commit.gpgsign=true$'
+}
+
+@test "main sets the desktop picture when the wallpaper asset exists" {
+    local wallpaper="$HOME/.local/share/backgrounds/2026-06-05-20-22-40-trees-and-greenery-forest.png"
+    mkdir -p "$(dirname "$wallpaper")"
+    : >"$wallpaper"
+
+    run dev_main
+    assert_success
+    assert_file_contains "$STUB_CALL_LOG" \
+        "osascript -e tell application .* set picture to .*2026-06-05-20-22-40-trees-and-greenery-forest.png\"$"
+}
+
+@test "main skips the desktop picture when the asset is missing or in CI" {
+    run dev_main
+    assert_success
+    run cat "$STUB_CALL_LOG"
+    refute_line --regexp 'osascript'
+
+    local wallpaper="$HOME/.local/share/backgrounds/2026-06-05-20-22-40-trees-and-greenery-forest.png"
+    mkdir -p "$(dirname "$wallpaper")"
+    : >"$wallpaper"
+    run bash -c 'export MACOS_SETUP_CI=1; source "$1"; shift; OSTYPE="darwin23"; main "$@"' \
+        _ "$FIXTURE_SCRIPTS_DIR/config/dev.sh"
+    assert_success
+    run cat "$STUB_CALL_LOG"
+    refute_line --regexp 'osascript'
 }
 
 @test "a failing dotfiles.sh is logged and later steps still run" {

@@ -4,7 +4,10 @@
 # configs (garretpatten/dotfiles#51): sources in the standalone
 # ~/Projects/dotfiles clone, manifest entries so fresh installs provision
 # them, and the provisioned symlinks and copies in $HOME resolving into that
-# clone (Tier-1 dirs, the opencode/ghostty hybrids, home-file links). Reports
+# clone (Tier-1 dirs, the opencode/ghostty hybrids, home-file links). Also
+# asserts the parity outcomes that provisioning writes directly: the git
+# identity always-ensure settings from config/dev.sh, the bundler cooldown,
+# the manifest url wallpaper asset, and the opencode CLI binary. Reports
 # every gap before exiting non-zero.
 
 # shellcheck source=../utils.sh
@@ -118,6 +121,28 @@ if [[ ! -d "$CLONE_ROOT" ]]; then
 fi
 CLONE_ROOT="$(readlink -f "$CLONE_ROOT")"
 
+# Git identity parity (config/dev.sh always-ensure writes). mode=exact
+# compares the whole value; mode=contains matches one value inside a
+# multi-valued key (the per-URL helper lists).
+check_git_config() {
+    local description="$1" key="$2" expected="$3" mode="${4:-exact}"
+    local actual
+
+    actual="$(git config --global --get-all "$key" 2>/dev/null || true)"
+    if [[ -z "$actual" ]]; then
+        log_error "$description is not set (git config --global $key)"
+        FAILURES=$((FAILURES + 1))
+        return 0
+    fi
+    if [[ "$mode" == "contains" ]]; then
+        [[ "$actual" == *"$expected"* ]] && return 0
+    else
+        [[ "$actual" == "$expected" ]] && return 0
+    fi
+    log_error "$description does not match the parity value ($key: '$actual')"
+    FAILURES=$((FAILURES + 1))
+}
+
 # Sources in the standalone dotfiles clone.
 check_cooldown_file "npm cooldown config in the dotfiles clone" "$CLONE_ROOT/home/.npmrc" "min-release-age"
 check_cooldown_file "cargo cooldown config in the dotfiles clone" "$CLONE_ROOT/home/.cargo/config.toml" "global-min-publish-age"
@@ -133,6 +158,10 @@ else
     check_manifest_entry link-personal "home/.npmrc" "home/\.npmrc"
 fi
 check_manifest_entry link "home/.cargo/config.toml" "home/\.cargo/config\.toml"
+check_manifest_entry link "home/.zshenv" "home/\.zshenv"
+check_manifest_entry file "home/.bundle/config" "home/\.bundle/config"
+check_manifest_entry url "wallpaper asset" \
+    "https://raw\.githubusercontent\.com/garretpatten/wallpapers/[^[:space:]]+"
 
 # Provisioned state. ~/.cargo must be a real directory (rustup owns
 # ~/.cargo/bin, env, and the registry) — only config.toml is linked per file.
@@ -199,6 +228,41 @@ check_clone_link "ghostty themes link" "$XDG_CONFIG_HOME/ghostty/themes"
 check_clone_link "zshrc (~/.zshrc)" "$HOME/.zshrc"
 check_clone_link "zshenv (~/.zshenv)" "$HOME/.zshenv"
 check_clone_link "vimrc (~/.vimrc)" "$HOME/.vimrc"
+
+# Bundler cooldown: present in the clone and copied into $HOME (a real file,
+# never a link — the cooldown value is machine-local per the manifest).
+check_cooldown_file "bundle cooldown config in the dotfiles clone" \
+    "$CLONE_ROOT/home/.bundle/config" "BUNDLE_COOLDOWN"
+check_cooldown_file "bundle cooldown config (~/.bundle/config)" \
+    "$HOME/.bundle/config" "BUNDLE_COOLDOWN"
+
+# Wallpaper asset downloaded from garretpatten/wallpapers by the manifest
+# url entry (the pinned checksum itself is enforced at download time).
+WALLPAPER="$HOME/.local/share/backgrounds/2026-06-05-20-22-40-trees-and-greenery-forest.png"
+if [[ ! -f "$WALLPAPER" ]]; then
+    log_error "wallpaper asset is missing: $WALLPAPER"
+    FAILURES=$((FAILURES + 1))
+fi
+
+# opencode CLI provisioned by the curl|bash installer in install/dev.sh.
+if [[ ! -x "$HOME/.opencode/bin/opencode" ]]; then
+    log_error "opencode CLI is missing or not executable: $HOME/.opencode/bin/opencode"
+    FAILURES=$((FAILURES + 1))
+fi
+
+# Git identity parity (written by config/dev.sh; every call is an
+# always-ensure idempotent write, so a missing key is real drift).
+check_git_config "git credential.helper (Keychain)" "credential.helper" "osxkeychain"
+check_git_config "git init.defaultBranch" "init.defaultBranch" "master"
+check_git_config "git user.signingkey" "user.signingkey" "64E5152761C10A3B"
+check_git_config "git commit.gpgsign" "commit.gpgsign" "true"
+check_git_config "github credential useHttpPath" \
+    "credential.https://github.com.useHttpPath" "true"
+check_git_config "github credential gh helper" \
+    "credential.https://github.com.helper" "auth git-credential" contains
+check_git_config "gist credential gh helper" \
+    "credential.https://gist.github.com.helper" "auth git-credential" contains
+check_git_config "core.hooksPath" "core.hooksPath" "$HOME/.config/githooks"
 
 # tmux reads ~/.config/tmux/tmux.conf via the Tier-1 symlink; a leftover
 # ~/.tmux.conf shim would shadow it.

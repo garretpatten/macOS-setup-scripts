@@ -1,8 +1,8 @@
 #!/usr/bin/env bats
 # Unit tests for src/scripts/lib/dotfiles-install.sh: standalone-clone
 # resolution (with on-demand cloning and test overrides), tilde expansion,
-# XDG symlinks and the opencode/ghostty hybrids, manifest link/file kinds,
-# the tmux shim retirement, and the ~/.machine_work flag prompt.
+# XDG symlinks and the opencode/ghostty hybrids, manifest link/file/url
+# kinds, the tmux shim retirement, and the ~/.machine_work flag prompt.
 # Pure filesystem logic, so it runs on Linux; the clone is seeded from
 # tests/fixtures/dotfiles so no network access is needed.
 # Each @test runs in its own subshell, so per-test mutations are fine.
@@ -428,4 +428,99 @@ MANIFEST
     run install_dotfiles_from_manifest "$manifest"
     assert_success
     assert_symlink_to "$HOME/Projects/dotfiles/home/.npmrc.work" "$HOME/.npmrc"
+}
+
+# --- download_dotfile_url ----------------------------------------------------
+
+@test "download_dotfile_url downloads and verifies the pinned checksum" {
+    local expected
+    printf 'stub body\n' >"$SANDBOX/reference.png"
+    expected="$(sha256sum "$SANDBOX/reference.png" | awk '{print $1}')"
+
+    run --separate-stderr download_dotfile_url \
+        "https://example.com/images/wall.png" "$expected" \
+        "~/.local/share/backgrounds/wall.png"
+    assert_success
+    assert_files_equal "$SANDBOX/reference.png" \
+        "$HOME/.local/share/backgrounds/wall.png"
+    assert_file_contains "$STUB_CALL_LOG" \
+        "curl -fsSL .* https://example.com/images/wall.png"
+}
+
+@test "download_dotfile_url keeps a destination that already matches" {
+    local expected
+    mkdir -p "$HOME/.local/share/backgrounds"
+    printf 'pinned\n' >"$HOME/.local/share/backgrounds/wall.png"
+    expected="$(sha256sum "$HOME/.local/share/backgrounds/wall.png" | awk '{print $1}')"
+    # The stub log only exists after the first stubbed curl; count with awk
+    # (grep -c exits 1 on a zero count, which fails the test body).
+    : >"$STUB_CALL_LOG"
+    local curl_calls_before
+    curl_calls_before="$(awk '/^curl /{n++} END{print n+0}' "$STUB_CALL_LOG")"
+
+    run download_dotfile_url "https://example.com/images/wall.png" "$expected" \
+        "~/.local/share/backgrounds/wall.png"
+    assert_success
+    assert_equal "$(awk '/^curl /{n++} END{print n+0}' "$STUB_CALL_LOG")" "$curl_calls_before"
+    assert_file_contains "$HOME/.local/share/backgrounds/wall.png" "^pinned$"
+}
+
+@test "download_dotfile_url re-downloads a corrupted destination" {
+    local expected
+    printf 'stub body\n' >"$SANDBOX/reference.png"
+    expected="$(sha256sum "$SANDBOX/reference.png" | awk '{print $1}')"
+    mkdir -p "$HOME/.local/share/backgrounds"
+    printf 'corrupted\n' >"$HOME/.local/share/backgrounds/wall.png"
+
+    run --separate-stderr download_dotfile_url \
+        "https://example.com/images/wall.png" "$expected" \
+        "~/.local/share/backgrounds/wall.png"
+    assert_success
+    assert_files_equal "$SANDBOX/reference.png" \
+        "$HOME/.local/share/backgrounds/wall.png"
+}
+
+@test "download_dotfile_url fails on a checksum mismatch" {
+    # The stub serves a different body than the pinned checksum.
+    local expected
+    expected="$(printf 'not the stub body\n' | sha256sum | awk '{print $1}')"
+
+    run --separate-stderr download_dotfile_url \
+        "https://example.com/images/wall.png" "$expected" \
+        "~/.local/share/backgrounds/wall.png"
+    assert_failure
+    assert_file_not_exists "$HOME/.local/share/backgrounds/wall.png"
+}
+
+@test "download_dotfile_url fails when the download fails" {
+    CURL_STUB_MODE=fail run --separate-stderr download_dotfile_url \
+        "https://example.com/images/wall.png" \
+        "588834e4bbd7dc3727ad81b4e2309c963ff375d62cbde7c7eceb70bce5698bf2" \
+        "~/.local/share/backgrounds/wall.png"
+    assert_failure
+    assert_file_not_exists "$HOME/.local/share/backgrounds/wall.png"
+}
+
+@test "install_dotfiles_from_manifest downloads url entries" {
+    local expected
+    printf 'stub body\n' >"$SANDBOX/reference.png"
+    expected="$(sha256sum "$SANDBOX/reference.png" | awk '{print $1}')"
+    local manifest="$SANDBOX/dotfiles.manifest"
+    cat >"$manifest" <<MANIFEST
+url https://example.com/images/wall.png $expected ~/.local/share/backgrounds/wall.png
+MANIFEST
+
+    run install_dotfiles_from_manifest "$manifest"
+    assert_success
+    assert_files_equal "$SANDBOX/reference.png" \
+        "$HOME/.local/share/backgrounds/wall.png"
+}
+
+@test "install_dotfiles_from_manifest reports a failed url entry" {
+    local manifest="$SANDBOX/dotfiles.manifest"
+    printf 'url https://example.com/images/wall.png deadbeef ~/.local/share/backgrounds/wall.png\n' \
+        >"$manifest"
+
+    run install_dotfiles_from_manifest "$manifest"
+    assert_failure
 }

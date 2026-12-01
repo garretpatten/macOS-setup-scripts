@@ -53,7 +53,7 @@ run_install_script() {
     run_install_script cli
     assert_success
     run cat "$STUB_CALL_LOG"
-    assert_line --regexp '^brew install bat btop curl .* gstreamer$'
+    assert_line --regexp '^brew install age bat btop curl .* gstreamer$'
     assert_line "brew link ffmpeg-full imagemagick-full -f --overwrite"
     assert_file_empty "$FIXTURE_ERROR_LOG"
 }
@@ -92,12 +92,12 @@ run_install_script() {
     assert_success
     run cat "$STUB_CALL_LOG"
     # One formula pour, the visual-studio-code cask, the src-cli tap, the
-    # nvm curl|bash installer, and the packer.nvim git clone.
+    # nvm curl|bash installer, and the opencode curl|bash installer.
     assert_line "brew install node gh neovim shellcheck"
     assert_line "brew install --cask visual-studio-code"
     assert_line "brew install sourcegraph/src-cli/src-cli"
     assert_line "curl -sSL https://raw.githubusercontent.com/nvm-sh/nvm/v0.39.7/install.sh"
-    assert_line --regexp '^git clone https://github.com/wbthomason/packer.nvim '
+    assert_line "curl -fsSL https://opencode.ai/install"
     refute_line --regexp 'python@3.12|openjdk|julia|podman|colima|@vue/cli|rustup|clone-all|ollama|postman'
     assert_file_empty "$FIXTURE_ERROR_LOG"
 }

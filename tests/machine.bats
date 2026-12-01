@@ -83,7 +83,7 @@ seed_dev_stubs() {
 
 @test "should_install_app skips the central list on a work machine" {
     touch "$HOME/.machine_work"
-    run --separate-stderr machine_snippet 'for app in brave-browser duckduckgo spotify balenaetcher google-gemini notion proton-drive proton-mail raycast postman protonvpn proton-pass signal; do if should_install_app "$app"; then echo "installed: $app"; else echo "refused: $app"; fi; done'
+    run --separate-stderr machine_snippet 'for app in brave-browser duckduckgo spotify balenaetcher google-gemini grok-bot notion proton-drive proton-mail raycast postman protonvpn proton-pass signal standard-notes steam; do if should_install_app "$app"; then echo "installed: $app"; else echo "refused: $app"; fi; done'
     assert_success
     assert_output "$(printf '%s\n' \
         'refused: brave-browser' \
@@ -91,6 +91,7 @@ seed_dev_stubs() {
         'refused: spotify' \
         'refused: balenaetcher' \
         'refused: google-gemini' \
+        'refused: grok-bot' \
         'refused: notion' \
         'refused: proton-drive' \
         'refused: proton-mail' \
@@ -98,12 +99,14 @@ seed_dev_stubs() {
         'refused: postman' \
         'refused: protonvpn' \
         'refused: proton-pass' \
-        'refused: signal')"
+        'refused: signal' \
+        'refused: standard-notes' \
+        'refused: steam')"
 }
 
 @test "should_install_app keeps everything else on a work machine" {
     touch "$HOME/.machine_work"
-    run --separate-stderr machine_snippet 'for app in vlc gstreamer google-chrome bruno keepassxc libreoffice zoom ollama visual-studio-code 1password 1password-cli openvpn burp-suite nmap exiftool; do if should_install_app "$app"; then echo "installed: $app"; else echo "refused: $app"; fi; done'
+    run --separate-stderr machine_snippet 'for app in vlc gstreamer google-chrome bruno keepassxc libreoffice obsidian zoom ollama visual-studio-code 1password 1password-cli openvpn burp-suite nmap exiftool; do if should_install_app "$app"; then echo "installed: $app"; else echo "refused: $app"; fi; done'
     assert_success
     assert_output "$(printf '%s\n' \
         'installed: vlc' \
@@ -112,6 +115,7 @@ seed_dev_stubs() {
         'installed: bruno' \
         'installed: keepassxc' \
         'installed: libreoffice' \
+        'installed: obsidian' \
         'installed: zoom' \
         'installed: ollama' \
         'installed: visual-studio-code' \
@@ -145,7 +149,7 @@ seed_dev_stubs() {
     run_install_script productivity
     assert_success
     assert_file_contains "$STUB_CALL_LOG" \
-        "^brew install --cask balenaetcher bruno google-chrome google-gemini keepassxc notion proton-drive proton-mail$"
+        "^brew install --cask balenaetcher bruno google-chrome google-gemini grok-bot keepassxc notion obsidian proton-drive proton-mail standard-notes steam$"
     assert_file_contains "$STUB_CALL_LOG" "^brew install --cask libreoffice$"
     assert_file_contains "$STUB_CALL_LOG" "^brew install --cask zoom$"
     assert_file_contains "$STUB_CALL_LOG" "^brew install raycast$"
@@ -159,6 +163,8 @@ seed_dev_stubs() {
     assert_file_contains "$STUB_CALL_LOG" "^brew install node python@3.12"
     assert_file_contains "$STUB_CALL_LOG" "^brew install --cask ollama postman visual-studio-code$"
     assert_file_contains "$STUB_CALL_LOG" "^brew install sourcegraph/src-cli/src-cli$"
+    # opencode CLI: the curl|bash installer runs in every profile.
+    assert_file_contains "$STUB_CALL_LOG" "^curl -fsSL https://opencode.ai/install$"
     assert_file_empty "$FIXTURE_ERROR_LOG"
 }
 
@@ -199,16 +205,19 @@ seed_dev_stubs() {
     assert_success
     assert_line "Skipping balenaetcher (work machine)"
     assert_line "Skipping google-gemini (work machine)"
+    assert_line "Skipping grok-bot (work machine)"
     assert_line "Skipping notion (work machine)"
     assert_line "Skipping proton-drive (work machine)"
     assert_line "Skipping proton-mail (work machine)"
     assert_line "Skipping raycast (work machine)"
+    assert_line "Skipping standard-notes (work machine)"
+    assert_line "Skipping steam (work machine)"
 
     run cat "$STUB_CALL_LOG"
-    assert_line "brew install --cask bruno google-chrome keepassxc"
+    assert_line "brew install --cask bruno google-chrome keepassxc obsidian"
     assert_line "brew install --cask libreoffice"
     assert_line "brew install --cask zoom"
-    refute_line --regexp 'balenaetcher|google-gemini|notion|proton-drive|proton-mail|raycast'
+    refute_line --regexp 'balenaetcher|google-gemini|grok-bot|notion|proton-drive|proton-mail|raycast|standard-notes|steam'
     assert_file_empty "$FIXTURE_ERROR_LOG"
 }
 
@@ -222,6 +231,7 @@ seed_dev_stubs() {
     run cat "$STUB_CALL_LOG"
     assert_line "brew install --cask ollama visual-studio-code"
     assert_file_contains "$STUB_CALL_LOG" "^brew install node python@3.12"
+    assert_file_contains "$STUB_CALL_LOG" "^curl -fsSL https://opencode.ai/install$"
     refute_line --regexp 'postman'
     assert_file_empty "$FIXTURE_ERROR_LOG"
 }

@@ -6,10 +6,11 @@ source "$(dirname "$0")/../utils.sh"
 # shellcheck source=../lib/machine.sh
 source "$(dirname "$0")/../lib/machine.sh"
 
-# Smoke profile: keep one formula line, one cask, the src-cli tap, the nvm
-# curl|bash installer, and the packer.nvim git clone so every install
-# mechanism stays exercised; the heavy language runtimes, containers, and
-# extra tooling run only in full mode.
+# Smoke profile: keep one formula line, one cask, the src-cli tap, and the
+# nvm curl|bash installer so every install mechanism stays exercised; the
+# heavy language runtimes, containers, and extra tooling run only in full
+# mode. The opencode curl|bash installer below also runs in smoke mode:
+# validate-config.sh hard-checks its binary.
 if [[ -n "${SMOKE_MODE:-}" ]]; then
     run_safe_retry brew install node gh neovim shellcheck
     run_safe_retry brew install --cask visual-studio-code
@@ -59,8 +60,13 @@ if [[ -z "${SMOKE_MODE:-}" ]]; then
     fi
 fi
 
-if [[ ! -d "$HOME/.local/share/nvim/site/pack/packer/start/packer.nvim" ]]; then
-    run_safe git clone https://github.com/wbthomason/packer.nvim "$HOME/.local/share/nvim/site/pack/packer/start/packer.nvim"
+# opencode CLI (curl|bash installer; PATH arrives via the dotfiles .zshrc
+# once the clone link is in place). Runs in every profile — validate-config.sh
+# hard-checks the binary, so smoke CI provisions it too. Skipped when the
+# binary is already present: the installer is a plain network fetch, and the
+# CLI manages its own upgrades.
+if [[ ! -x "$HOME/.opencode/bin/opencode" ]]; then
+    run_safe bash -c 'curl -fsSL https://opencode.ai/install | bash'
 fi
 
 # Clone every non-archived garretpatten repository (dotfiles included) into

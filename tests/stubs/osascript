@@ -1,0 +1,6 @@
+#!/bin/bash
+# Fake osascript for unit tests. Records its arguments in $STUB_CALL_LOG and
+# always succeeds, like the desktop-picture setter does on a healthy macOS
+# GUI session.
+
+echo "osascript $*" >>"${STUB_CALL_LOG:-/dev/null}"
