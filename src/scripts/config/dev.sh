@@ -23,9 +23,13 @@ main() {
         run_safe git config --global init.defaultBranch main
     fi
 
-    # colima cannot start its VM on CI runners; the CI error-log check
-    # tolerates that case.
-    run_safe colima start
+    # colima cannot start its VM on CI runners (no nested virtualization) and
+    # can spend minutes downloading a Lima image before its tolerated
+    # failure, so CI skips it entirely (MACOS_SETUP_CI is exported by the
+    # --ci/--smoke orchestrator flags).
+    if [[ -z "${MACOS_SETUP_CI:-}" ]]; then
+        run_safe colima start
+    fi
 }
 
 # Only run when executed directly, so tests can source this file safely.

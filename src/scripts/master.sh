@@ -14,7 +14,12 @@ IDIR="$ROOT/install"
 CDIR="$ROOT/config"
 
 run() {
+    # Per-script timing so CI logs show where the run spends its time.
+    local start end
+    start=$(date +%s)
     bash "$1" 2>>"$ERROR_LOG_FILE" || log_error "Failed to execute $1"
+    end=$(date +%s)
+    echo "⏱ ${1##*/} took $((end - start))s"
 }
 
 main() {
@@ -28,6 +33,15 @@ main() {
     for arg in "$@"; do
         if [[ "$arg" == "--ci" ]]; then
             skip_pre_install=true
+            # Leaf scripts read this to skip CI-impossible steps (colima
+            # start) and CI-only waste (the post-install brew refresh).
+            export MACOS_SETUP_CI=1
+        fi
+        if [[ "$arg" == "--smoke" ]]; then
+            # Smoke profile: implies --ci; leaf scripts keep only their CORE
+            # tier so every install mechanism stays exercised in minutes.
+            skip_pre_install=true
+            export SMOKE_MODE=1
         fi
     done
 

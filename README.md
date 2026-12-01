@@ -47,7 +47,7 @@ Homebrew formulas and casks, system-wide defaults, and repeatability you can tru
 - **Shared helpers**: `utils.sh` centralizes repo paths, `log_error`, safe copy/download helpers, and a single error log path.
 - **System defaults**: `config/system-config.sh` applies appearance, input, Finder, Dock, Spotlight, menu bar (clock/battery), Night Shift, security-related settings, and Apple Silicon–friendly `pmset` tuning (see below).
 - **Work machines**: when **`~/.machine_work`** exists (offered on interactive runs by the dotfiles phase), `src/scripts/lib/machine.sh` skips personal apps at install time — Brave Browser, DuckDuckGo, Spotify, Balena Etcher, Google Gemini, Notion, Proton Drive, Proton Mail, Raycast, Postman, Proton Pass, Proton VPN, and Signal — while keeping the dev, pentest, and work-safe tooling. Nothing is uninstalled, and there is no override: the flag file alone decides.
-- **CI**: GitHub Actions runs `master.sh --ci` on `macos-latest` (skips `install/pre-install.sh` for speed).
+- **CI**: GitHub Actions runs `master.sh --ci --smoke` (smoke profile) on `macos-latest` for every push/PR, and the full `master.sh --ci` provision weekly and on demand (skips `install/pre-install.sh` in both cases).
 
 ## Quick start
 
@@ -126,7 +126,7 @@ bash src/scripts/config/organizeHome.sh
 ```text
 macOS-setup-scripts/
 ├── .github/workflows/
-│   └── test-runner.yaml      # CI: bats unit tests + master.sh --ci on macOS runners
+│   └── test-runner.yaml      # CI: bats unit tests + smoke profile (--ci --smoke) per PR, full master.sh --ci weekly/dispatch
 ├── src/
 │   ├── scripts/
 │   │   ├── utils.sh           # Paths, logging, safe copy/download helpers
@@ -134,7 +134,7 @@ macOS-setup-scripts/
 │   │   │   ├── dotfiles-install.sh  # Clone resolution, XDG symlinks, hybrids, home links, work gates
 │   │   │   └── projects.sh         # Clone all garretpatten repos via system-scripts clone-all.sh
 │   │   ├── master.sh          # Full run: installs + config (interleaved; see below)
-│   │   ├── run-install.sh     # Install bundle only (--ci skips pre-install)
+│   │   ├── run-install.sh     # Install bundle only (--ci/--smoke skips pre-install)
 │   │   ├── run-config.sh      # Configuration bundle only
 │   │   ├── install/
 │   │   │   ├── pre-install.sh # Homebrew bootstrap, Xcode CLT, softwareupdate
@@ -166,7 +166,7 @@ Dotfiles are **not stored in this repository**: provisioning keeps a standalone 
 
 `master.sh` keeps the historical **interleaved** ordering so macOS preferences run before long Homebrew work, development dotfiles apply immediately after dev packages, and shell dotfiles run after `install/post-install.sh`:
 
-1. `install/pre-install.sh` — Homebrew bootstrap, Xcode Command Line Tools, `softwareupdate` (skipped with `master.sh --ci`)
+1. `install/pre-install.sh` — Homebrew bootstrap, Xcode Command Line Tools, `softwareupdate` (skipped with `master.sh --ci` and `--smoke`)
 2. `config/system-config.sh` — macOS preferences and security-related system settings
 3. `config/organizeHome.sh` — home directory layout
 4. `install/cli.sh`, `install/media.sh`, `install/productivity.sh` — category installs
@@ -213,8 +213,9 @@ Adjust `config/system-config.sh` if you prefer stricter security (for example ke
 
 Tests come in two layers:
 
-- **Unit tests** (`tests/*.bats`, [bats-core](https://github.com/bats-core/bats-core)): fast, pure Bash and filesystem checks for `utils.sh` helpers, `lib/dotfiles-install.sh` and `lib/projects.sh` (against a sandboxed `~/Projects/dotfiles` clone seeded from `tests/fixtures/dotfiles` — no network), and the `run-install.sh` / `run-config.sh` / `master.sh` orchestration (step order, `--ci`, clone ensuring, error logging), plus the leaf `config/dev.sh`, `config/validate-config.sh`, `config/tmux-plugins.sh`, and `config/system-config.sh` logic with fake `git`/`defaults`/`sudo`/`pmset` binaries. Each test runs in a `mktemp -d` sandbox with `HOME` pointed into it, fake `curl`/`zsh` binaries from `tests/stubs/`, and a sandbox `src/scripts` tree whose child scripts only record that they ran. Nothing touches Homebrew or `defaults`, so they run on Linux or macOS.
-- **End-to-end** (`master.sh --ci` on `macos-latest`): the full provisioning run, which is the only coverage for the `brew`/`defaults` side effects; the workflow judges the run from the structured `[ERROR]` lines in `setup_errors.log` and checks a per-category sample of installed packages.
+- **Unit tests** (`tests/*.bats`, [bats-core](https://github.com/bats-core/bats-core)): fast, pure Bash and filesystem checks for `utils.sh` helpers, `lib/dotfiles-install.sh` and `lib/projects.sh` (against a sandboxed `~/Projects/dotfiles` clone seeded from `tests/fixtures/dotfiles` — no network), and the `run-install.sh` / `run-config.sh` / `master.sh` orchestration (step order, `--ci`, `--smoke`, clone ensuring, error logging), plus the leaf install scripts' CORE/HEAVY `--smoke` tiers (`smoke-mode.bats`) and the work-machine gate (`machine.bats`) with fake `brew`/`git`/`curl`/`defaults`/`sudo`/`pmset`/`tldr` binaries. Each test runs in a `mktemp -d` sandbox with `HOME` pointed into it, fake binaries from `tests/stubs/`, and a sandbox `src/scripts` tree whose child scripts only record that they ran. Nothing touches Homebrew or `defaults`, so they run on Linux or macOS.
+- **Smoke profile** (`master.sh --ci --smoke` on `macos-latest`, every push/PR): each install script's CORE tier only — one formula pour, one cask per category, both third-party taps (`src-cli`, `oh-my-posh`), one `curl | bash` installer (nvm), one git clone (packer.nvim) — plus the entire config side. ~5–7 min of in-job time instead of the ~27 min full provision.
+- **Full provision** (`master.sh --ci` on `macos-latest`, weekly schedule + `workflow_dispatch`): the complete workstation provision, which is the only coverage for the heavy brew side effects; the workflow judges the run from the structured `[ERROR]` lines in `setup_errors.log` and checks a per-category sample of installed packages.
 
 Run the unit tests locally (`npm test`, or `bats tests/` directly):
 
@@ -234,10 +235,13 @@ npm test
 
 `tests/helpers/setup.bash` looks for the helper libraries in `$BATS_LIB_PATH`, `/usr/lib`, `/usr/local/lib`, and `/opt/homebrew/lib`.
 
-On push/PR to `master`, **Test Runner** (`.github/workflows/test-runner.yaml`) runs both layers:
+On push/PR to `master`, **Test Runner** (`.github/workflows/test-runner.yaml`) runs both layers; the full provision runs on a weekly schedule (Mondays 06:00 UTC) and via `workflow_dispatch`:
 
 - `unit-tests` (ubuntu-latest): ShellCheck on `tests/`, then `bats tests/`.
-- `test` (macos-latest, `needs: unit-tests`): `bash src/scripts/master.sh --ci`. That skips `install/pre-install.sh` to avoid long Xcode/OS update steps; the workflow fails the job on any `[ERROR]` line in `setup_errors.log` (except steps impossible on a runner: `chsh`, `colima start`, `run_clone_all` — hosted runners have no credentials for private repositories) and verifies a per-category package sample. Docs-only and `.github`-only diffs skip the workflow via `paths-ignore`.
+- `smoke` (macos-latest, in parallel — no `needs`): `bash src/scripts/master.sh --ci --smoke`. That skips `install/pre-install.sh` and keeps only each install script's CORE tier; the workflow fails the job on any `[ERROR]` line in `setup_errors.log` (except steps impossible on a runner: `chsh`; `colima start` and the `post-install.sh` brew refresh are skipped outright in CI via `MACOS_SETUP_CI`/`SMOKE_MODE`) and verifies a per-category package sample. Docs-only and `.github`-only diffs skip the workflow via `paths-ignore`.
+- `test` (macos-latest, scheduled/dispatch only): the full `bash src/scripts/master.sh --ci` provision, with a Homebrew download cache and batched package verification.
+
+Both macOS jobs share a `concurrency` group with `cancel-in-progress`, so a new push cancels the superseded run instead of queueing behind it.
 
 Layout:
 
@@ -247,14 +251,15 @@ tests/
 ├── dotfiles-install.bats  # lib/dotfiles-install.sh (clone, symlinks, hybrids, machine flag)
 ├── projects.bats          # lib/projects.sh (clone-all delegation)
 ├── validate-config.bats   # config/validate-config.sh (tier model, cooldowns)
-├── run-install.bats       # run-install.sh (--ci, order, error log)
-├── run-config.bats        # run-config.sh (order, OS guard, clone ensuring)
-├── master.bats            # master.sh orchestration
-├── dev-config.bats        # config/dev.sh (git config branching)
-├── tmux-plugins.bats      # config/tmux-plugins.sh (plugin parsing)
-├── system-config.bats     # config/system-config.sh (defaults writes)
-├── helpers/setup.bash     # sandbox setup, fixture tree builder
-├── stubs/                 # fake curl, zsh, git, sudo, defaults, pmset
+├── run-install.bats        # run-install.sh (--ci/--smoke, order, error log)
+├── run-config.bats         # run-config.sh (order, OS guard, clone ensuring)
+├── master.bats             # master.sh orchestration
+├── smoke-mode.bats         # leaf-script CORE/HEAVY --smoke tiers
+├── dev-config.bats         # config/dev.sh (git config branching, CI colima guard)
+├── tmux-plugins.bats       # config/tmux-plugins.sh (plugin parsing)
+├── system-config.bats      # config/system-config.sh (defaults writes)
+├── helpers/setup.bash      # sandbox setup, fixture tree builder
+├── stubs/                  # fake brew, curl, zsh, git, sudo, defaults, pmset, tldr
 └── fixtures/              # recording child script, dotfiles clone fixture, sample files
 ```
 

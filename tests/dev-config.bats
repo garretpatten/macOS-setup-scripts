@@ -76,6 +76,20 @@ dev_main() {
         "\[ERROR\] Command failed: colima start"
 }
 
+@test "MACOS_SETUP_CI=1 skips colima start" {
+    # colima can never start its VM on a hosted runner; CI skips the step
+    # outright instead of waiting minutes for the tolerated failure.
+    run bash -c 'export MACOS_SETUP_CI=1; source "$1"; shift; OSTYPE="darwin23"; main "$@"' \
+        _ "$FIXTURE_SCRIPTS_DIR/config/dev.sh"
+    assert_success
+
+    # The rest of the script still ran.
+    assert_file_contains "$CALL_LOG" "^config/dotfiles.sh$"
+    assert_file_contains "$GIT_STUB_STATE" "^core.hooksPath="
+    assert_file_not_contains "$STUB_CALL_LOG" "^colima start$"
+    assert_file_empty "$FIXTURE_ERROR_LOG"
+}
+
 @test "main writes the git identity into a fresh home" {
     run dev_main
     assert_success

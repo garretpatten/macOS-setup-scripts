@@ -3,8 +3,8 @@ name: 'Test Runner'
 on:
   push:
     branches: [master]
-    # Skip the ~31 min macOS job (and the bats job it waits for) on docs and
-    # workflow-only diffs; the quality-checks workflow still lints those.
+    # Skip the macOS jobs on docs and workflow-only diffs; the
+    # quality-checks workflow still lints those.
     paths-ignore:
       - '**.md'
       - '.github/**'
@@ -13,9 +13,19 @@ on:
     paths-ignore:
       - '**.md'
       - '.github/**'
+  # Full provision run on a weekly schedule; pull requests run the fast
+  # smoke profile instead so the ~30 min full run never gates a PR.
+  schedule:
+    # Mondays 06:00 UTC
+    - cron: '0 6 * * 1'
+  workflow_dispatch:
 
 permissions:
   contents: read
+
+concurrency:
+  group: test-runner-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   unit-tests:
@@ -54,12 +64,22 @@ jobs:
           TERM: xterm
         run: bats tests/
 
-  test:
-    name: 'Test macOS Setup Scripts'
+  smoke:
+    name: 'Smoke macOS Setup Scripts'
     runs-on: macos-latest
-    timeout-minutes: 60
-    # The 15 s bats job gates the ~31 min macOS job.
-    needs: unit-tests
+    # Caps the worst case at a fraction of the old 60 min hang budget.
+    timeout-minutes: 15
+    # Pull requests and pushes run the fast smoke profile; the full provision
+    # runs on the weekly schedule above.
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
+    env:
+      # CI-tuned Homebrew: no auto-update (the workflow updates explicitly),
+      # no cleanup (it would empty the download cache), no analytics, no
+      # hints in the log.
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_ENV_HINTS: '1'
 
     steps:
       - name: Checkout repository
@@ -72,16 +92,22 @@ jobs:
             src/scripts/install/*.sh \
             src/scripts/config/*.sh
 
-      - name: Run setup scripts
+      - name: Update Homebrew metadata
+        # The one explicit update for the run: post-install.sh skips its own
+        # brew update/upgrade in CI (MACOS_SETUP_CI), and auto-update is off.
+        run: brew update
+
+      - name: Run setup scripts (smoke)
         run: |
           # --ci skips pre-install.sh (Homebrew bootstrap, Xcode CLT,
-          # softwareupdate).
-          # GitHub Actions macOS runners already have these installed.
-          # No `|| true`: a hard failure of master.sh itself must fail the
-          # step; best-effort command failures are logged by the scripts and
-          # judged by the error-log check below.
+          # softwareupdate); --smoke keeps only each leaf script's CORE tier
+          # so every install mechanism (formula, cask, both third-party taps,
+          # curl|bash installer, git clone) and the whole config side still
+          # run. No `|| true`: a hard failure of master.sh itself must fail
+          # the step; best-effort command failures are logged by the scripts
+          # and judged by the error-log check below.
           cd src/scripts
-          bash master.sh --ci 2>>"$GITHUB_WORKSPACE/setup_errors.log"
+          bash master.sh --ci --smoke 2>>"$GITHUB_WORKSPACE/setup_errors.log"
 
       - name: Check error log
         working-directory: ${{ github.workspace }}
@@ -92,20 +118,14 @@ jobs:
           # script dies. Raw child stderr in the log is not itself an error.
           # The tolerated steps cannot succeed on a GitHub-hosted runner:
           # - chsh needs the user's password,
-          # - colima cannot start its VM,
           # - the application firewall service is unavailable to
           #   socketfilterproxy,
           # - brew cannot quit the auto-launched zoom app (no Apple Events
           #   permission); the install itself succeeds and is verified by
           #   the brew list check below.
-          # - run_clone_all lists every garretpatten repository and clones
-          #   the missing ones; private repositories have no credentials on
-          #   a hosted runner (and the unauthenticated API listing can hit
-          #   rate limits), so clone-all logs failures and exits non-zero.
-          #   The public clones themselves are exercised by that same run.
-          # libreoffice is tolerated separately: when documentfoundation
-          # re-uploads a stable DMG, the cask's sha256 goes stale until
-          # Homebrew bumps it, and the failure self-heals.
+          # (colima start and run_clone_all are skipped in CI by
+          # MACOS_SETUP_CI/SMOKE_MODE; the libreoffice filter only applies to
+          # the full profile.)
           ERROR_LOG="setup_errors.log"
           if [[ -f "$ERROR_LOG" && -s "$ERROR_LOG" ]]; then
               FILTERED_LOG=$(mktemp)
@@ -137,9 +157,13 @@ jobs:
 
       - name: Verify key packages installed
         run: |
-          # Sample the brew database for one or two packages per install
-          # category. Casks ship only an app bundle (no linked binary), so a
-          # `brew list` probe works for both formulae and casks.
+          # One `brew list` sweep instead of a `brew list` probe per
+          # package. The list matches the smoke CORE set: one or two
+          # packages per install category. Casks ship only an app bundle
+          # (no linked binary), so a `brew list` probe works for both
+          # formulae and casks.
+          installed_formulas=$(brew list --formula)
+          installed_casks=$(brew list --cask)
           missing=0
           for pkg in \
               ripgrep jq \
@@ -149,8 +173,151 @@ jobs:
               nmap signal \
               tmux zsh ghostty \
               ; do
-              if brew list --formula "$pkg" >/dev/null 2>&1 \
-                  || brew list --cask "$pkg" >/dev/null 2>&1; then
+              if grep -qxF "$pkg" <<<"$installed_formulas" \
+                  || grep -qxF "$pkg" <<<"$installed_casks"; then
+                  echo "✅ $pkg"
+              else
+                  echo "❌ $pkg was not installed by the setup run"
+                  missing=1
+              fi
+          done
+          exit "$missing"
+
+      - name: Verify Google Chrome installation
+        run: |
+          # The google-chrome cask installs only the app bundle and links no
+          # CLI binary, so verify the app itself instead of `google-chrome`.
+          CHROME_APP="/Applications/Google Chrome.app"
+          if [[ ! -d "$CHROME_APP" ]]; then
+            echo "❌ Google Chrome.app not found"
+            exit 1
+          fi
+          /usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' \
+            "$CHROME_APP/Contents/Info.plist"
+
+  test:
+    name: 'Test macOS Setup Scripts'
+    runs-on: macos-latest
+    timeout-minutes: 45
+    # Full provision: weekly schedule and on demand. Not a PR required
+    # check; the smoke job covers pull requests.
+    if: >-
+      ${{ github.event_name == 'schedule'
+          || github.event_name == 'workflow_dispatch' }}
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: '1'
+      HOMEBREW_NO_INSTALL_CLEANUP: '1'
+      HOMEBREW_NO_ANALYTICS: '1'
+      HOMEBREW_NO_ENV_HINTS: '1'
+
+    steps:
+      - name: Checkout repository
+        # actions/checkout v7.0.1
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+
+      - name: Restore Homebrew download cache
+        # actions/cache v6.1.0. A unique per-run key with a prefix restore:
+        # each run saves a fresh entry and restores the most recent one.
+        # Watch the 10 GB repo cache quota — drop this step if eviction
+        # thrashes. HOMEBREW_NO_INSTALL_CLEANUP keeps the cache populated.
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
+        with:
+          path: ~/Library/Caches/Homebrew
+          key: brew-${{ runner.os }}-${{ runner.arch }}-${{ github.run_id }}
+          restore-keys: brew-${{ runner.os }}-${{ runner.arch }}-
+
+      - name: Make scripts executable
+        run: |
+          chmod +x src/scripts/*.sh \
+            src/scripts/install/*.sh \
+            src/scripts/config/*.sh
+
+      - name: Update Homebrew metadata
+        run: brew update
+
+      - name: Run setup scripts
+        run: |
+          # --ci skips pre-install.sh (Homebrew bootstrap, Xcode CLT,
+          # softwareupdate).
+          # GitHub Actions macOS runners already have these installed.
+          # No `|| true`: a hard failure of master.sh itself must fail the
+          # step; best-effort command failures are logged by the scripts and
+          # judged by the error-log check below.
+          cd src/scripts
+          bash master.sh --ci 2>>"$GITHUB_WORKSPACE/setup_errors.log"
+
+      - name: Check error log
+        working-directory: ${{ github.workspace }}
+        run: |
+          # Leaf scripts record every best-effort command failure as a
+          # structured "[ERROR]" line (utils.sh run_safe), and the
+          # orchestrators log "[ERROR] Failed to execute ..." when a child
+          # script dies. Raw child stderr in the log is not itself an error.
+          # The tolerated steps cannot succeed on a GitHub-hosted runner:
+          # - chsh needs the user's password,
+          # - the application firewall service is unavailable to
+          #   socketfilterproxy,
+          # - brew cannot quit the auto-launched zoom app (no Apple Events
+          #   permission); the install itself succeeds and is verified by
+          #   the brew list check below.
+          # - run_clone_all lists every garretpatten repository and clones
+          #   the missing ones; private repositories have no credentials on
+          #   a hosted runner (and the unauthenticated API listing can hit
+          #   rate limits), so clone-all logs failures and exits non-zero.
+          #   The public clones themselves are exercised by that same run.
+          # libreoffice is tolerated separately: when documentfoundation
+          # re-uploads a stable DMG, the cask's sha256 goes stale until
+          # Homebrew bumps it, and the failure self-heals.
+          # (colima start is skipped in CI by MACOS_SETUP_CI.)
+          ERROR_LOG="setup_errors.log"
+          if [[ -f "$ERROR_LOG" && -s "$ERROR_LOG" ]]; then
+              FILTERED_LOG=$(mktemp)
+              grep '\[ERROR\]' "$ERROR_LOG" \
+                  | grep -v -E 'Command failed: (sudo )?chsh ' \
+                  | grep -v 'Command failed: colima start' \
+                  | grep -v 'Command failed: .*socketfilterproxy' \
+                  | grep -v 'Command failed: brew install --cask zoom' \
+                  | grep -v 'Command failed: run_clone_all' \
+                  | grep -v 'brew install --cask libreoffice' \
+                  | grep -v '^[[:space:]]*$' >"$FILTERED_LOG" || true
+
+              if [[ -s "$FILTERED_LOG" ]]; then
+                  echo "❌ Errors found:"
+                  cat "$FILTERED_LOG"
+                  # Raw stderr right before each structured failure, to make
+                  # the cause visible without re-running.
+                  grep -B 8 '\[ERROR\] Command failed' "$ERROR_LOG" \
+                      | tail -n 200 || true
+                  # Checksum-mismatch and disable errors name the failing
+                  # cask directly.
+                  grep -E 'different checksum|failed|disabled|SHA-256' \
+                      "$ERROR_LOG" | tail -n 40 || true
+                  rm -f "$FILTERED_LOG"
+                  exit 1
+              fi
+              rm -f "$FILTERED_LOG"
+          fi
+
+      - name: Verify key packages installed
+        run: |
+          # One `brew list` sweep instead of a `brew list` probe per
+          # package. The list matches the smoke CORE set: one or two
+          # packages per install category. Casks ship only an app bundle
+          # (no linked binary), so a `brew list` probe works for both
+          # formulae and casks.
+          installed_formulas=$(brew list --formula)
+          installed_casks=$(brew list --cask)
+          missing=0
+          for pkg in \
+              ripgrep jq \
+              neovim gh visual-studio-code src-cli \
+              gstreamer vlc \
+              raycast google-chrome zoom \
+              nmap signal \
+              tmux zsh ghostty \
+              ; do
+              if grep -qxF "$pkg" <<<"$installed_formulas" \
+                  || grep -qxF "$pkg" <<<"$installed_casks"; then
                   echo "✅ $pkg"
               else
                   echo "❌ $pkg was not installed by the setup run"

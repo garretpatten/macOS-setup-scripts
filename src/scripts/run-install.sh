@@ -2,6 +2,8 @@
 
 # Run Homebrew installs, external installers, and repo clones (no defaults/dotfiles).
 # Pass --ci to skip pre-install.sh (Homebrew bootstrap, Xcode CLT, softwareupdate).
+# Pass --smoke for the smoke profile: implies --ci and exports SMOKE_MODE so
+# leaf scripts install only their CORE tier.
 
 # shellcheck source=utils.sh
 source "$(dirname "${BASH_SOURCE[0]}")/utils.sh"
@@ -23,6 +25,11 @@ main() {
     for arg in "$@"; do
         if [[ "$arg" == "--ci" ]]; then
             skip_pre_install=true
+            export MACOS_SETUP_CI=1
+        fi
+        if [[ "$arg" == "--smoke" ]]; then
+            skip_pre_install=true
+            export SMOKE_MODE=1
         fi
     done
 

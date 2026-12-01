@@ -2,7 +2,7 @@
 # Unit tests for src/scripts/run-install.sh, run against a sandbox
 # src/scripts fixture tree whose child scripts only record that they ran.
 # Each @test runs in its own subshell, so per-test variable changes are intentional.
-# shellcheck disable=SC2030,SC2031
+# shellcheck disable=SC2030,SC2031,SC2016
 
 setup() {
     load helpers/setup
@@ -95,6 +95,30 @@ teardown() {
         install/post-install.sh)"
     refute_line install/pre-install.sh
     assert_file_empty "$FIXTURE_ERROR_LOG"
+}
+
+@test "main --smoke implies --ci: pre-install.sh is skipped and SMOKE_MODE is exported" {
+    OSTYPE="darwin23"
+    run --separate-stderr bash -c 'source "$1"; shift; OSTYPE="darwin23"; main "$@"; printf "SMOKE_MODE=%s\n" "${SMOKE_MODE:-}"' \
+        _ "$FIXTURE_SCRIPTS_DIR/run-install.sh" --smoke
+    assert_success
+    assert_line "SMOKE_MODE=1"
+
+    run cat "$CALL_LOG"
+    refute_line install/pre-install.sh
+    assert_line --index 0 install/cli.sh
+    assert_equal "${#lines[@]}" 7
+}
+
+@test "main --ci --smoke exports SMOKE_MODE and MACOS_SETUP_CI together" {
+    OSTYPE="darwin23"
+    run --separate-stderr bash -c 'source "$1"; shift; OSTYPE="darwin23"; main "$@"; printf "SMOKE_MODE=%s MACOS_SETUP_CI=%s\n" "${SMOKE_MODE:-}" "${MACOS_SETUP_CI:-}"' \
+        _ "$FIXTURE_SCRIPTS_DIR/run-install.sh" --ci --smoke
+    assert_success
+    assert_line "SMOKE_MODE=1 MACOS_SETUP_CI=1"
+
+    run cat "$CALL_LOG"
+    refute_line install/pre-install.sh
 }
 
 @test "run_install failure logs to the error log and the run continues" {
