@@ -81,6 +81,8 @@ teardown() {
     assert_file_contains "$STUB_CALL_LOG" \
         "^defaults write /Library/Preferences/com.apple.SoftwareUpdate AutomaticallyInstallMacOSUpdates -bool true$"
     assert_file_contains "$STUB_CALL_LOG" "^pmset -a lidwake 1$"
+    # Parity with ubuntu's idle-delay 0: the display never auto-sleeps.
+    assert_file_contains "$STUB_CALL_LOG" "^pmset -a displaysleep 0$"
 }
 
 @test "main leaves only macOS-only binary failures in the error log" {

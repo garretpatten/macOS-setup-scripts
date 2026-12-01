@@ -289,22 +289,72 @@ apply_machine_work_answer() {
     esac
 }
 
+# checksum_sha256 FILE = print the file's sha256 digest. macOS hosts ship
+# shasum but not sha256sum; Linux hosts (and the bats runners) the reverse.
+checksum_sha256() {
+    if command -v shasum >/dev/null 2>&1; then
+        shasum -a 256 "$1" | awk '{print $1}'
+    else
+        sha256sum "$1" | awk '{print $1}'
+    fi
+}
+
+# download_dotfile_url URL SHA256 DEST = download a manifest `url` entry into
+# DEST (after ~ expansion), verifying its sha256. A matching destination is
+# left untouched; a missing or corrupted one is replaced with the pinned
+# content so provisioning stays reproducible. Used for assets that live in
+# their own repository (garretpatten/wallpapers) instead of the dotfiles
+# clone.
+download_dotfile_url() {
+    local url="$1"
+    local expected="$2"
+    local dest actual tmp
+    dest="$(expand_home_path "$3")"
+
+    if [[ -f "$dest" ]]; then
+        actual="$(checksum_sha256 "$dest")"
+        if [[ "$actual" == "$expected" ]]; then
+            return 0
+        fi
+        echo "WARN: $dest does not match the pinned checksum; re-downloading" >&2
+    fi
+
+    mkdir -p "$(dirname "$dest")"
+    tmp="$(mktemp "${TMPDIR:-/tmp}/dotfiles-url.XXXXXX")"
+    if ! curl -fsSL --retry 5 --retry-delay 2 --retry-max-time 30 --retry-all-errors "$url" -o "$tmp"; then
+        rm -f "$tmp"
+        echo "ERROR: download of $url failed" >&2
+        return 1
+    fi
+    actual="$(checksum_sha256 "$tmp")"
+    if [[ "$actual" != "$expected" ]]; then
+        rm -f "$tmp"
+        echo "ERROR: download of $url failed checksum verification" >&2
+        return 1
+    fi
+    mv "$tmp" "$dest"
+    chmod 644 "$dest"
+}
+
 install_dotfiles_from_manifest() {
     local manifest="$1"
-    local line kind arg1 arg2
+    local line kind arg1 arg2 arg3
     local failed=0
 
     while IFS= read -r line || [[ -n "$line" ]]; do
         [[ "$line" =~ ^[[:space:]]*# ]] && continue
         [[ -z "${line// /}" ]] && continue
 
-        read -r kind arg1 arg2 <<<"$line"
+        read -r kind arg1 arg2 arg3 <<<"$line"
         case "$kind" in
         file)
             copy_dotfile_file "$arg1" "$arg2" || failed=1
             ;;
         link)
             link_dotfile_file "$arg1" "$arg2" || failed=1
+            ;;
+        url)
+            download_dotfile_url "$arg1" "$arg2" "$arg3" || failed=1
             ;;
         link-personal)
             if ! is_work_machine; then

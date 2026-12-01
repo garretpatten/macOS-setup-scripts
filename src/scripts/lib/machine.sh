@@ -16,7 +16,8 @@
 WORK_MACHINE_SKIP_APPS=(
     brave-browser duckduckgo spotify  # install/media.sh
     balenaetcher google-gemini notion # install/productivity.sh
-    proton-drive proton-mail raycast
+    grok-bot proton-drive proton-mail raycast
+    standard-notes steam
     postman                      # install/dev.sh
     protonvpn proton-pass signal # install/security.sh
 )

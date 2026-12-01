@@ -9,8 +9,8 @@ source "$(dirname "$0")/../lib/machine.sh"
 # Per-package work-machine gate (src/scripts/lib/machine.sh): skipped apps
 # are dropped from the brew line instead of skipping whole lines.
 productivity_casks=(
-    balenaetcher bruno google-chrome google-gemini keepassxc
-    notion proton-drive proton-mail
+    balenaetcher bruno google-chrome google-gemini grok-bot keepassxc
+    notion obsidian proton-drive proton-mail standard-notes steam
 )
 # Smoke profile: keep google-chrome (the workflow verifies its app bundle)
 # without the rest.

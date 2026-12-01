@@ -56,6 +56,9 @@ main() {
         run_safe pmset -a lidwake 1
         run_safe pmset -a tcpkeepalive 1
         run_safe pmset -a powernap 1
+        # Display never auto-sleeps (parity with the ubuntu idle-delay 0);
+        # macs keep the screen on until the lid closes or the user sleeps.
+        run_safe pmset -a displaysleep 0
     '
 
     # Prevent .DS_Store file creation on network or USB volumes

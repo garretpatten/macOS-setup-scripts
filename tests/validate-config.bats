@@ -28,6 +28,12 @@ setup() {
         "$FIXTURE_SCRIPTS_DIR/config/validate-config.sh"
     cp "$REAL_SCRIPTS_DIR/config/dotfiles.manifest" \
         "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest"
+    # The manifest url entry pins the real wallpaper checksum; point it at
+    # the curl stub's body digest so the sandbox download is hermetic. The
+    # URL stays the real one, so the validator's url-entry check still runs.
+    stub_checksum="$(printf 'stub body\n' | sha256sum | awk '{print $1}')"
+    sed -i "s/588834e4bbd7dc3727ad81b4e2309c963ff375d62cbde7c7eceb70bce5698bf2/$stub_checksum/" \
+        "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest"
 
     seed_dotfiles_clone
 
@@ -39,6 +45,26 @@ setup() {
     link_opencode_hybrid
     link_ghostty_hybrid
     install_dotfiles_from_manifest "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest"
+
+    # Provision the outcomes that validate-config.sh asserts beyond the tier
+    # model, exactly as their provisioning steps write them: the git
+    # identity (via the stateful git stub state), the opencode CLI binary,
+    # and the manifest url wallpaper asset.
+    cat >"$SANDBOX/git-config.state" <<STATE
+credential.helper=osxkeychain
+init.defaultBranch=master
+user.signingkey=64E5152761C10A3B
+commit.gpgsign=true
+credential.https://github.com.useHttpPath=true
+credential.https://github.com.helper=
+credential.https://github.com.helper=!gh auth git-credential
+credential.https://gist.github.com.helper=
+credential.https://gist.github.com.helper=!gh auth git-credential
+core.hooksPath=$HOME/.config/githooks
+STATE
+    mkdir -p "$HOME/.opencode/bin"
+    printf '#!/bin/bash\n' >"$HOME/.opencode/bin/opencode"
+    chmod +x "$HOME/.opencode/bin/opencode"
 }
 
 teardown() {
@@ -216,4 +242,70 @@ run_validate() {
     assert_failure
     assert_file_contains "$FIXTURE_ERROR_LOG" \
         "work machine opencode.jsonc must link the work variant"
+}
+
+# --- parity outcomes beyond the tier model -----------------------------------
+
+@test "fails when a git identity parity key is missing" {
+    grep -v '^user.signingkey=' "$SANDBOX/git-config.state" >"$SANDBOX/state.tmp"
+    mv "$SANDBOX/state.tmp" "$SANDBOX/git-config.state"
+    run_validate
+    assert_failure
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] git user.signingkey is not set (git config --global user.signingkey)"
+}
+
+@test "fails when a git identity parity key drifts from the parity value" {
+    sed -i 's/^init.defaultBranch=master$/init.defaultBranch=main/' \
+        "$SANDBOX/git-config.state"
+    run_validate
+    assert_failure
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] git init.defaultBranch does not match the parity value (init.defaultBranch: 'main')"
+}
+
+@test "fails when the github gh credential helper is missing" {
+    grep -v 'github.com.helper' "$SANDBOX/git-config.state" >"$SANDBOX/state.tmp"
+    mv "$SANDBOX/state.tmp" "$SANDBOX/git-config.state"
+    run_validate
+    assert_failure
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] github credential gh helper is not set"
+}
+
+@test "fails when the opencode CLI binary is missing" {
+    rm "$HOME/.opencode/bin/opencode"
+    run_validate
+    assert_failure
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] opencode CLI is missing or not executable: .*/\.opencode/bin/opencode"
+}
+
+@test "fails when the manifest drops the wallpaper url entry" {
+    grep -v '^url https://raw.githubusercontent.com/garretpatten/wallpapers/' \
+        "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest" >"$SANDBOX/manifest.tmp"
+    mv "$SANDBOX/manifest.tmp" "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest"
+    run_validate
+    assert_failure
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] config/dotfiles.manifest does not url wallpaper asset$"
+}
+
+@test "fails when the wallpaper asset is missing" {
+    rm "$HOME/.local/share/backgrounds/2026-06-05-20-22-40-trees-and-greenery-forest.png"
+    run_validate
+    assert_failure
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] wallpaper asset is missing: .*/backgrounds/2026-06-05-20-22-40-trees-and-greenery-forest\.png"
+}
+
+@test "fails when the bundle cooldown copy is missing" {
+    rm "$HOME/.bundle/config"
+    run_validate
+    assert_failure
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] bundle cooldown config (~/.bundle/config) is missing"
+    # The clone source is still intact, so only the provisioned-side checks fire.
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] Dotfiles tier and cooldown validation failed (1 check(s))$"
 }

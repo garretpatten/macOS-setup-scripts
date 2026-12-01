@@ -302,20 +302,22 @@ jobs:
       - name: Verify key packages installed
         run: |
           # One `brew list` sweep instead of a `brew list` probe per
-          # package. The list matches the smoke CORE set: one or two
-          # packages per install category. Casks ship only an app bundle
+          # package. The list is the smoke CORE sample plus the full-mode
+          # extras: gstreamer (HEAVY-tier in cli.sh) and the casks that
+          # only pour in full mode. Casks ship only an app bundle
           # (no linked binary), so a `brew list` probe works for both
           # formulae and casks.
           installed_formulas=$(brew list --formula)
           installed_casks=$(brew list --cask)
           missing=0
           for pkg in \
-              ripgrep jq \
+              age ripgrep jq \
               neovim gh visual-studio-code src-cli \
               gstreamer vlc \
               raycast google-chrome zoom \
               nmap signal \
               tmux zsh ghostty \
+              steam obsidian standard-notes grok-bot \
               ; do
               if grep -qxF "$pkg" <<<"$installed_formulas" \
                   || grep -qxF "$pkg" <<<"$installed_casks"; then

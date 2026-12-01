@@ -18,5 +18,11 @@ link home/.cargo/config.toml ~/.cargo/config.toml
 file home/.bashrc ~/.bashrc
 file home/.bundle/config ~/.bundle/config
 
+# Wallpaper fetched from garretpatten/wallpapers (pinned commit + sha256):
+# the asset used to be vendored in the clone and was removed there (the
+# ubuntu-setup-scripts manifest consumes the same pinned file). The desktop
+# picture is set from it by config/dev.sh once the asset exists.
+url https://raw.githubusercontent.com/garretpatten/wallpapers/bca1a091a57a1abd2ed1c9fc01ea9294bc603c21/images/trees-and-greenery-forest.png 588834e4bbd7dc3727ad81b4e2309c963ff375d62cbde7c7eceb70bce5698bf2 ~/.local/share/backgrounds/2026-06-05-20-22-40-trees-and-greenery-forest.png
+
 # Editor settings copied per file (vs-code/ is a reference, not a link tree).
 file vs-code/settings.json ~/Library/Application Support/Code/User/settings.json
