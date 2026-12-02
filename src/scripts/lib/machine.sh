@@ -20,6 +20,8 @@ WORK_MACHINE_SKIP_APPS=(
     standard-notes steam
     postman                      # install/dev.sh
     protonvpn proton-pass signal # install/security.sh
+    # proton-drive also gates the official Proton Drive CLI in
+    # install/security.sh (same identifier as the desktop cask above).
 )
 
 # is_work_machine = exit 0 iff ~/.machine_work exists; an absent file means

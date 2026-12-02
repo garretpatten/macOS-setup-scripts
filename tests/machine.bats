@@ -21,6 +21,7 @@ setup() {
     cp "$REAL_SCRIPTS_DIR/lib/machine.sh" "$REAL_SCRIPTS_DIR/lib/projects.sh" \
         "$FIXTURE_SCRIPTS_DIR/lib/"
     cp "$REAL_SCRIPTS_DIR/install/"*.sh "$FIXTURE_SCRIPTS_DIR/install/"
+    seed_proton_drive_cli_stubs
 }
 
 teardown() {
@@ -106,7 +107,7 @@ seed_dev_stubs() {
 
 @test "should_install_app keeps everything else on a work machine" {
     touch "$HOME/.machine_work"
-    run --separate-stderr machine_snippet 'for app in vlc gstreamer google-chrome bruno keepassxc libreoffice obsidian zoom ollama visual-studio-code 1password 1password-cli openvpn burp-suite nmap exiftool; do if should_install_app "$app"; then echo "installed: $app"; else echo "refused: $app"; fi; done'
+    run --separate-stderr machine_snippet 'for app in vlc gstreamer google-chrome bruno keepassxc libreoffice obsidian zoom ollama visual-studio-code 1password 1password-cli openvpn tailscale-app burp-suite nmap exiftool; do if should_install_app "$app"; then echo "installed: $app"; else echo "refused: $app"; fi; done'
     assert_success
     assert_output "$(printf '%s\n' \
         'installed: vlc' \
@@ -122,6 +123,7 @@ seed_dev_stubs() {
         'installed: 1password' \
         'installed: 1password-cli' \
         'installed: openvpn' \
+        'installed: tailscale-app' \
         'installed: burp-suite' \
         'installed: nmap' \
         'installed: exiftool')"
@@ -173,11 +175,22 @@ seed_dev_stubs() {
     assert_success
     assert_file_contains "$STUB_CALL_LOG" "^brew install --cask 1password 1password-cli$"
     assert_file_contains "$STUB_CALL_LOG" "^brew install openvpn$"
+    assert_file_contains "$STUB_CALL_LOG" "^brew install --cask tailscale-app$"
     assert_file_contains "$STUB_CALL_LOG" "^brew install --cask proton-pass protonvpn signal$"
     assert_file_contains "$STUB_CALL_LOG" "^brew install exiftool nmap$"
     assert_file_contains "$STUB_CALL_LOG" "^brew install --cask burp-suite$"
     assert_file_contains "$STUB_CALL_LOG" \
         "^curl -fsSL https://proton.me/download/pass-cli/install.sh$"
+    # Official Proton Drive CLI: arch is darwin-arm64 or darwin-x64.
+    assert_file_contains "$STUB_CALL_LOG" \
+        "curl -fsSL https://proton.me/download/drive/cli/0.9.0/darwin-"
+    assert_file_exists "$PROTON_DRIVE_INSTALL_DIR/proton-drive"
+    # The desktop-app cask is not how the CLI is installed, and login is
+    # left to the user (a sign-in hint may still appear on stdout).
+    run cat "$STUB_CALL_LOG"
+    refute_line --regexp 'brew install --cask proton-drive'
+    refute_line --regexp 'tailscale up'
+    refute_line --regexp 'proton-drive auth login'
     assert_file_empty "$FIXTURE_ERROR_LOG"
 }
 
@@ -236,20 +249,24 @@ seed_dev_stubs() {
     assert_file_empty "$FIXTURE_ERROR_LOG"
 }
 
-@test "security.sh skips proton-pass, protonvpn, and signal on a work machine" {
+@test "security.sh skips proton-pass, protonvpn, signal, and proton-drive on a work machine" {
     touch "$HOME/.machine_work"
     run_install_script security
     assert_success
     assert_line "Skipping proton-pass (work machine)"
     assert_line "Skipping protonvpn (work machine)"
     assert_line "Skipping signal (work machine)"
+    assert_line "Skipping proton-drive (work machine)"
 
     run cat "$STUB_CALL_LOG"
     assert_line "brew install --cask 1password 1password-cli"
     assert_line "brew install openvpn"
+    assert_line "brew install --cask tailscale-app"
     assert_line "brew install exiftool nmap"
     assert_line "brew install --cask burp-suite"
     refute_line --regexp 'proton-pass|protonvpn|signal'
     refute_line --regexp 'pass-cli'
+    refute_line --regexp 'drive/cli|proton-drive'
+    refute_line --regexp 'tailscale up'
     assert_file_empty "$FIXTURE_ERROR_LOG"
 }

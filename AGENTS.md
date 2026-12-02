@@ -86,7 +86,9 @@ per-entry so machine-local work skills survive. The install side consumes
 the same flag through `src/scripts/lib/machine.sh`: on a work machine
 `should_install_app` filters the personal apps on the central skip list out
 of the `brew install` lines (and the Proton Pass CLI install script in
-`install/security.sh`, gated by the same `proton-pass` identifier) —
+`install/security.sh`, gated by the same `proton-pass` identifier, and the
+official Proton Drive CLI in `install/security.sh`, gated by the same
+`proton-drive` identifier as the desktop cask) —
 install-time only, nothing is uninstalled, no CLI/env override — logging
 each skip as a plain
 `Skipping <app> (work machine)` line that must never carry an `[ERROR]`

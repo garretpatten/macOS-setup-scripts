@@ -31,7 +31,22 @@ common_setup() {
     export PATH="$TESTS_DIR/stubs:$PATH"
     export STUB_CALL_LOG="$SANDBOX/stub-calls.log"
     export CALL_LOG="$SANDBOX/child-calls.log"
+    # Keep Proton Drive CLI installs inside the sandbox. Production installs
+    # to /usr/local/bin when this is unset.
+    export PROTON_DRIVE_INSTALL_DIR="$SANDBOX/usr/local/bin"
+    mkdir -p "$PROTON_DRIVE_INSTALL_DIR"
     unset FIXTURE_FAIL CURL_STUB_MODE CURL_STUB_BODY GIT_STUB_STATE GIT_STUB_CLONE_FAIL
+}
+
+# security.sh verifies the Proton Drive CLI SHA-512. The curl stub writes a
+# placeholder body, so tests that exercise that install prepend a shasum
+# stub which reports the official pin. Do not put it on the shared stubs
+# PATH: dotfiles-install.sh uses real shasum for wallpaper checksums.
+seed_proton_drive_cli_stubs() {
+    mkdir -p "$SANDBOX/bin"
+    cp "$TESTS_DIR/helpers/proton-drive-shasum-stub" "$SANDBOX/bin/shasum"
+    chmod +x "$SANDBOX/bin/shasum"
+    export PATH="$SANDBOX/bin:$PATH"
 }
 
 common_teardown() {
