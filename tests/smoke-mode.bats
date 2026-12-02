@@ -24,6 +24,7 @@ setup() {
     cp "$REAL_SCRIPTS_DIR/lib/machine.sh" "$REAL_SCRIPTS_DIR/lib/projects.sh" \
         "$FIXTURE_SCRIPTS_DIR/lib/"
     cp "$REAL_SCRIPTS_DIR/install/"*.sh "$FIXTURE_SCRIPTS_DIR/install/"
+    seed_proton_drive_cli_stubs
 }
 
 teardown() {

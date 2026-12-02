@@ -1,0 +1,43 @@
+#!/bin/bash
+# Fake shasum for unit tests. Records its arguments and prints the official
+# Proton Drive CLI SHA-512 pin for this machine's architecture so
+# security.sh's verification succeeds against the curl stub's placeholder
+# body. Keep these digests in sync with the pins in
+# src/scripts/install/security.sh (from
+# https://proton.me/download/drive/cli/index.html).
+#
+# Not a general-purpose checksummer: only security.sh's Proton Drive CLI
+# install is expected to call it.
+
+echo "shasum $*" >>"${STUB_CALL_LOG:-/dev/null}"
+
+# Official Proton Drive CLI 0.9.0 SHA-512 sums (2026-10-05).
+sha512_darwin_arm64="3f4125de5e41dcc7f4e0e07e8d60737aa18f35c6ecc1ba3fce47ea97b331857eefaf88e74671135af57122d4cb5439b817ec528f8df383550ac7810aeaf0217b"
+sha512_darwin_x64="a9fc830f38b680ef537fd92db75e1d6e345374f977efa523b145ccc7ec98570756f6ca32378d1bad6a84c9542f24ef43a63c6ec956e5dda9ca731b60b001a6e6"
+
+file=""
+while [[ $# -gt 0 ]]; do
+	case "$1" in
+	-a)
+		shift 2
+		;;
+	-*)
+		shift
+		;;
+	*)
+		file="$1"
+		shift
+		;;
+	esac
+done
+
+case "$(uname -m)" in
+arm64 | aarch64)
+	digest="$sha512_darwin_arm64"
+	;;
+*)
+	digest="$sha512_darwin_x64"
+	;;
+esac
+
+printf '%s  %s\n' "$digest" "$file"
