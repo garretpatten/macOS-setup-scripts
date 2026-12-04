@@ -35,6 +35,10 @@ common_setup() {
     # to /usr/local/bin when this is unset.
     export PROTON_DRIVE_INSTALL_DIR="$SANDBOX/usr/local/bin"
     mkdir -p "$PROTON_DRIVE_INSTALL_DIR"
+    # XDG_STATE_HOME would route state logs (dotfiles-sync) outside the
+    # sandbox HOME on machines that export it, so reset it like the other
+    # ambient variables below.
+    unset XDG_STATE_HOME
     unset FIXTURE_FAIL CURL_STUB_MODE CURL_STUB_BODY GIT_STUB_STATE GIT_STUB_CLONE_FAIL
 }
 

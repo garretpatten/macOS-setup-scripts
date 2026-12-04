@@ -524,3 +524,60 @@ MANIFEST
     run install_dotfiles_from_manifest "$manifest"
     assert_failure
 }
+
+# --- install_dotfiles_sync_agent ----------------------------------------------
+
+@test "install_dotfiles_sync_agent writes and loads the LaunchAgent" {
+    run --separate-stderr install_dotfiles_sync_agent
+    assert_success
+
+    local plist="$HOME/Library/LaunchAgents/com.garretpatten.dotfiles-sync.plist"
+    assert_file_exists "$plist"
+    assert_file_contains "$plist" "<string>com.garretpatten.dotfiles-sync</string>"
+    assert_file_contains "$plist" \
+        "<string>$REAL_SCRIPTS_DIR/config/dotfiles-sync.sh</string>"
+    assert_file_contains "$plist" "<key>StartCalendarInterval</key>"
+    assert_file_contains "$plist" \
+        "<string>$HOME/.local/state/dotfiles-sync.log</string>"
+    assert_file_contains "$STUB_CALL_LOG" \
+        "^launchctl bootstrap gui/$(id -u) $plist$"
+}
+
+@test "install_dotfiles_sync_agent skips launchctl in CI" {
+    export MACOS_SETUP_CI=1
+    # The stub log must exist for assert_file_not_contains; the CI path
+    # makes no launchctl call at all.
+    : >"$STUB_CALL_LOG"
+    run --separate-stderr install_dotfiles_sync_agent
+    assert_success
+
+    # The plist is still written; only the live launchd calls are skipped
+    # (hosted CI runners cannot rely on a user GUI session).
+    assert_file_exists "$HOME/Library/LaunchAgents/com.garretpatten.dotfiles-sync.plist"
+    assert_file_not_contains "$STUB_CALL_LOG" "launchctl"
+}
+
+@test "install_dotfiles_sync_agent reports a failed bootstrap" {
+    export LAUNCHCTL_STUB_FAIL=1
+    run install_dotfiles_sync_agent
+    assert_failure
+    assert_output --partial "WARN: launchctl bootstrap failed"
+
+    # The plist is still installed, so the validator's loaded check is the
+    # signal that the agent is not active.
+    assert_file_exists "$HOME/Library/LaunchAgents/com.garretpatten.dotfiles-sync.plist"
+}
+
+@test "install_dotfiles_sync_agent warns when the job script is missing" {
+    local orphan="$SANDBOX/orphan-lib"
+    mkdir -p "$orphan/lib"
+    cp "$REAL_SCRIPTS_DIR/lib/dotfiles-install.sh" "$orphan/lib/"
+    cp "$REAL_SCRIPTS_DIR/lib/machine.sh" "$orphan/lib/"
+
+    run bash -c \
+        'source "$1/lib/dotfiles-install.sh"; install_dotfiles_sync_agent' \
+        _ "$orphan"
+    assert_failure
+    assert_output --partial "WARN: missing"
+    assert_file_not_exists "$HOME/Library/LaunchAgents/com.garretpatten.dotfiles-sync.plist"
+}

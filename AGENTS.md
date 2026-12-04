@@ -34,8 +34,9 @@ metadata, CI and quality, and exceptions.
 
 - Bash automation for provisioning a development-focused macOS environment (Homebrew, dotfiles, `defaults write`, and related setup).
 - **Orchestrators**: `src/scripts/master.sh` (full run, **interleaved** install + config order), `src/scripts/run-install.sh` (packages only), `src/scripts/run-config.sh` (`defaults`, dotfiles, shell hooks). **npm**: `npm run all` / `installs` / `config` (see `package.json` and `README.md`).
-- **Shared helpers**: `src/scripts/utils.sh` — defines `SCRIPTS_DIR` (always `src/scripts/`), `PROJECT_ROOT`, and `ERROR_LOG_FILE`. **`src/scripts/lib/dotfiles-install.sh`** — `dotfiles_root`/`ensure_dotfiles_clone` (standalone clone at `~/Projects/dotfiles`, cloned on demand), XDG symlinks, the opencode/ghostty hybrids, manifest-driven home-file links/copies, the `~/.machine_work` prompt, and the work-machine provisioning gates (work variant links for opencode/npmrc, per-entry opencode skills, and no githooks link; the `is_work_machine` gate comes from `lib/machine.sh`). **`src/scripts/lib/machine.sh`** — `is_work_machine`/`should_install_app` plus the central work-skip list that drops personal apps from the `brew install` lines on work machines. **`src/scripts/lib/projects.sh`** — `run_clone_all`, which clones every garretpatten repo into `~/Projects` via system-scripts `clone-all.sh`.
-- Dotfiles are consumed read-only from the standalone clone at **`~/Projects/dotfiles`** (never a nested copy inside this repository). **`install/*.sh`** installs packages; **`config/*.sh`** applies `defaults`, dotfiles, Git identity, `chsh`, etc. **`config/dotfiles.sh`** symlinks clone **`config/<app>/`** trees into **`~/.config`** (real dirs with linked entries for the `opencode`/`ghostty` hybrids), links home files from **`config/dotfiles.manifest`** `link` entries (copies `file` entries), retires a stale `~/.tmux.conf` shim, and prompts for the `~/.machine_work` work gate. **`config/dev.sh`** invokes dotfiles setup plus Git identity and Colima.
+- **Shared helpers**: `src/scripts/utils.sh` — defines `SCRIPTS_DIR` (always `src/scripts/`), `PROJECT_ROOT`, and `ERROR_LOG_FILE`. **`src/scripts/lib/dotfiles-install.sh`** — `dotfiles_root`/`ensure_dotfiles_clone` (standalone clone at `~/Projects/dotfiles`, cloned on demand), XDG symlinks, the opencode/ghostty hybrids, manifest-driven home-file links/copies, the daily-sync LaunchAgent installer, the `~/.machine_work` prompt, and the work-machine provisioning gates (work variant links for opencode/npmrc, per-entry opencode skills, and no githooks link; the `is_work_machine` gate comes from `lib/machine.sh`). **`src/scripts/lib/machine.sh`** — `is_work_machine`/`should_install_app` plus the central work-skip list that drops personal apps from the `brew install` lines on work machines. **`src/scripts/lib/projects.sh`** — `run_clone_all`, which clones every garretpatten repo into `~/Projects` via system-scripts `clone-all.sh`.
+- Dotfiles are consumed read-only from the standalone clone at **`~/Projects/dotfiles`** (never a nested copy inside this repository). **`install/*.sh`** installs packages; **`config/*.sh`** applies `defaults`, dotfiles, Git identity, `chsh`, etc. **`config/dotfiles.sh`** symlinks clone **`config/<app>/`** trees into **`~/.config`** (real dirs with linked entries for the `opencode`/`ghostty` hybrids), links home files from **`config/dotfiles.manifest`** `link` entries (copies `file` entries), retires a stale `~/.tmux.conf` shim, installs the daily-sync LaunchAgent, and prompts for the `~/.machine_work` work gate. **`config/dev.sh`** invokes dotfiles setup plus Git identity and Colima.
+- **Daily dotfiles sync (owned here)**: `config/dotfiles.sh` installs the user-level LaunchAgent **`com.garretpatten.dotfiles-sync`** (`install_dotfiles_sync_agent`, `~/Library/LaunchAgents`, daily `StartCalendarInterval` at 12:00, `launchctl` bootout + bootstrap). Its job, **`config/dotfiles-sync.sh`**, converges machines without re-provisioning: fast-forward-only `git pull` of the clone → pinned `submodule update --init --recursive` → the #66 relink pass (newly added apps + the opencode/ghostty hybrids) → `nvim --headless "+Lazy! restore" +qa`. A dirty, diverged, or unreachable clone is **skipped and notified** (exit 0; never stash/reset/force; retry next run). Notifications fire only on failure — at most one per run, via `osascript` — and are suppressed per machine with `DOTFILES_SYNC_NOTIFY=0` in `~/.local_extras` (same variable as ubuntu-setup-scripts' systemd job). The log is `${XDG_STATE_HOME:-$HOME/.local/state}/dotfiles-sync.log`. CI skips the launchctl bootstrap (`MACOS_SETUP_CI`, like `colima start`), and `config/validate-config.sh` asserts the installed plist always and the loaded agent outside CI.
 - User-facing docs: `README.md`.
 - CI on pull requests:
   - **Quality Checks** (`.github/workflows/quality-checks.yaml`) — markdownlint, Prettier, ShellCheck, yamllint via [garretpatten/quality-checks](https://github.com/garretpatten/quality-checks).
@@ -48,10 +49,12 @@ metadata, CI and quality, and exceptions.
 src/scripts/
   utils.sh, master.sh, run-install.sh, run-config.sh
   lib/                # dotfiles-install.sh (clone resolution, symlinks,
-                      # hybrids, machine flag), projects.sh (clone-all),
+                      # hybrids, sync-agent install, machine flag),
+                      # projects.sh (clone-all),
                       # machine.sh (work-machine install gate)
   install/            # Homebrew, external installers, clones (per category)
-  config/             # defaults write, dotfiles, shell tweaks, completion banner
+  config/             # defaults write, dotfiles, the daily dotfiles-sync
+                      # launchd job, shell tweaks, completion banner
 src/assets/           # Static assets (e.g. apple.txt)
 tests/                # bats unit tests, helpers/, stubs/, fixtures/
 .github/workflows/    # GitHub Actions
@@ -69,9 +72,17 @@ nested copy of the dotfiles files inside this repository. `master.sh` and
 inits the clone's pinned submodules and records the path in
 `~/.dotfiles_path` for `home/.zshrc`).
 
-If a dotfiles change is needed, land it in the `dotfiles` repository, pull the
-clone on the machine, and re-run `npm run config` — provisioning never edits
-inside the clone.
+Machines **converge by pulling the clone daily, never by re-provisioning**:
+the LaunchAgent `config/dotfiles.sh` installs (see the summary above) runs
+`config/dotfiles-sync.sh` once a day — ff-only pull, pinned submodules, the
+relink pass, and the nvim plugin restore — with skip-and-notify semantics
+for dirty or diverged clones. Re-running provisioning stays for manifest
+changes, fresh machines, and provisioning edits.
+
+If a dotfiles change is needed, land it in the `dotfiles` repository; the
+daily sync job pulls the clone and relinks on the next scheduled run, and
+re-running `npm run config` forces it immediately — provisioning never
+edits inside the clone.
 
 The `~/.machine_work` flag (work-machine gate for the synced
 `config/zsh/work.zsh` layer) is created only by an interactive prompt in the

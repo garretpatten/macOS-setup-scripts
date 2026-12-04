@@ -1,0 +1,14 @@
+#!/bin/bash
+# Fake launchctl for unit tests. Records its arguments in $STUB_CALL_LOG
+# and exits 0, like a successful bootout/bootstrap/print against a live
+# per-user launchd session.
+#
+# Environment:
+#   LAUNCHCTL_STUB_FAIL  when set (to anything), every call fails
+
+echo "launchctl $*" >>"${STUB_CALL_LOG:-/dev/null}"
+
+if [[ -n "${LAUNCHCTL_STUB_FAIL:-}" ]]; then
+    echo "launchctl: failed (stub)" >&2
+    exit 1
+fi

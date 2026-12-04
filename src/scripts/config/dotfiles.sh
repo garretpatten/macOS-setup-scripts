@@ -10,4 +10,5 @@ link_opencode_hybrid
 link_ghostty_hybrid
 install_dotfiles_from_manifest "$(dirname "$0")/dotfiles.manifest"
 remove_tmux_shim
+install_dotfiles_sync_agent
 ensure_machine_work_flag

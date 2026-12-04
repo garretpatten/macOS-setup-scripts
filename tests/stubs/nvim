@@ -1,0 +1,14 @@
+#!/bin/bash
+# Fake nvim for unit tests. Records its arguments in $STUB_CALL_LOG and
+# exits 0, like a successful headless "+Lazy! restore" against the clone's
+# lazy-lock.json pins.
+#
+# Environment:
+#   NVIM_STUB_FAIL  when set (to anything), every call fails
+
+echo "nvim $*" >>"${STUB_CALL_LOG:-/dev/null}"
+
+if [[ -n "${NVIM_STUB_FAIL:-}" ]]; then
+    echo "nvim: failed (stub)" >&2
+    exit 1
+fi
