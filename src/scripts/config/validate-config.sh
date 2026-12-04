@@ -7,8 +7,9 @@
 # clone (Tier-1 dirs, the opencode/ghostty hybrids, home-file links). Also
 # asserts the parity outcomes that provisioning writes directly: the git
 # identity always-ensure settings from config/dev.sh, the bundler cooldown,
-# the manifest url wallpaper asset, and the opencode CLI binary. Reports
-# every gap before exiting non-zero.
+# the manifest url wallpaper asset, the opencode CLI binary, and the
+# daily-sync LaunchAgent (installed and, outside CI, loaded). Reports every
+# gap before exiting non-zero.
 
 # shellcheck source=../utils.sh
 source "$(dirname "${BASH_SOURCE[0]}")/../utils.sh"
@@ -269,6 +270,33 @@ check_git_config "core.hooksPath" "core.hooksPath" "$HOME/.config/githooks"
 if [[ -e "$HOME/.tmux.conf" ]]; then
     log_error "$HOME/.tmux.conf should not exist; tmux reads ~/.config/tmux/tmux.conf (remove_tmux_shim backs a stale shim up)"
     FAILURES=$((FAILURES + 1))
+fi
+
+# Daily dotfiles sync (macOS-setup-scripts#68): machines converge by
+# pulling the clone with the launchd agent config/dotfiles.sh installs —
+# never by re-provisioning. The plist must exist and run this checkout's
+# config/dotfiles-sync.sh on a daily calendar interval; the loaded check
+# needs a live per-user launchd session, so CI (which skips the bootstrap
+# like colima start) asserts the installed file only.
+SYNC_PLIST="$HOME/Library/LaunchAgents/$DOTFILES_SYNC_LABEL.plist"
+SYNC_SCRIPT="$SCRIPT_DIR/config/dotfiles-sync.sh"
+if [[ ! -f "$SYNC_PLIST" ]]; then
+    log_error "dotfiles sync LaunchAgent is missing: $SYNC_PLIST"
+    FAILURES=$((FAILURES + 1))
+else
+    if ! grep -qF "<string>$SYNC_SCRIPT</string>" "$SYNC_PLIST"; then
+        log_error "dotfiles sync LaunchAgent does not run $SYNC_SCRIPT: $SYNC_PLIST"
+        FAILURES=$((FAILURES + 1))
+    fi
+    if ! grep -q '<key>StartCalendarInterval</key>' "$SYNC_PLIST"; then
+        log_error "dotfiles sync LaunchAgent has no StartCalendarInterval: $SYNC_PLIST"
+        FAILURES=$((FAILURES + 1))
+    fi
+    if [[ -z "${MACOS_SETUP_CI:-}" ]] &&
+        ! launchctl print "gui/$(id -u)/$DOTFILES_SYNC_LABEL" >/dev/null 2>&1; then
+        log_error "dotfiles sync LaunchAgent is not loaded (launchctl bootstrap gui/$(id -u) $SYNC_PLIST)"
+        FAILURES=$((FAILURES + 1))
+    fi
 fi
 
 if [[ "$FAILURES" -gt 0 ]]; then

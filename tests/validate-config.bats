@@ -28,6 +28,8 @@ setup() {
         "$FIXTURE_SCRIPTS_DIR/config/validate-config.sh"
     cp "$REAL_SCRIPTS_DIR/config/dotfiles.manifest" \
         "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest"
+    cp "$REAL_SCRIPTS_DIR/config/dotfiles-sync.sh" \
+        "$FIXTURE_SCRIPTS_DIR/config/dotfiles-sync.sh"
     # The manifest url entry pins the real wallpaper checksum; point it at
     # the curl stub's body digest so the sandbox download is hermetic. The
     # URL stays the real one, so the validator's url-entry check still runs.
@@ -45,6 +47,7 @@ setup() {
     link_opencode_hybrid
     link_ghostty_hybrid
     install_dotfiles_from_manifest "$FIXTURE_SCRIPTS_DIR/config/dotfiles.manifest"
+    install_dotfiles_sync_agent
 
     # Provision the outcomes that validate-config.sh asserts beyond the tier
     # model, exactly as their provisioning steps write them: the git
@@ -308,4 +311,41 @@ run_validate() {
     # The clone source is still intact, so only the provisioned-side checks fire.
     assert_file_contains "$FIXTURE_ERROR_LOG" \
         "\[ERROR\] Dotfiles tier and cooldown validation failed (1 check(s))$"
+}
+
+# --- daily-sync LaunchAgent ---------------------------------------------------
+
+@test "fails when the dotfiles sync LaunchAgent plist is missing" {
+    rm "$HOME/Library/LaunchAgents/com.garretpatten.dotfiles-sync.plist"
+    run_validate
+    assert_failure
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] dotfiles sync LaunchAgent is missing: .*com\.garretpatten\.dotfiles-sync\.plist$"
+}
+
+@test "fails when the sync LaunchAgent runs the wrong job script" {
+    sed -i "s|config/dotfiles-sync.sh|config/other.sh|" \
+        "$HOME/Library/LaunchAgents/com.garretpatten.dotfiles-sync.plist"
+    run_validate
+    assert_failure
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] dotfiles sync LaunchAgent does not run .*config/dotfiles-sync\.sh"
+}
+
+@test "fails when the sync LaunchAgent is not loaded" {
+    export LAUNCHCTL_STUB_FAIL=1
+    run_validate
+    assert_failure
+    assert_file_contains "$FIXTURE_ERROR_LOG" \
+        "\[ERROR\] dotfiles sync LaunchAgent is not loaded"
+}
+
+@test "CI mode asserts the installed plist only" {
+    # CI skips the launchctl bootstrap (like colima start), so the loaded
+    # check is gated there; the installed-plist checks still run.
+    export MACOS_SETUP_CI=1
+    export LAUNCHCTL_STUB_FAIL=1
+    run_validate
+    assert_success
+    assert_file_empty "$FIXTURE_ERROR_LOG"
 }

@@ -371,3 +371,73 @@ install_dotfiles_from_manifest() {
 
     [[ "$failed" -eq 0 ]]
 }
+
+# Daily dotfiles sync: machines converge by pulling the standalone clone
+# with a per-OS user-level scheduler owned by this repository — never by
+# re-provisioning. The LaunchAgent label is also used by the sync job and
+# by validate-config.sh's installed/loaded assertions.
+DOTFILES_SYNC_LABEL="com.garretpatten.dotfiles-sync"
+
+# install_dotfiles_sync_agent = write the daily-sync LaunchAgent plist
+# (com.garretpatten.dotfiles-sync) into ~/Library/LaunchAgents and (re)load
+# it via launchctl bootstrap, so a plain `git pull` of the clone keeps the
+# machine current. The plist runs the config/dotfiles-sync.sh job that
+# lives next to this library and points launchd's captured output at the
+# same state log the job writes. Idempotent: re-running rewrites the plist
+# and reloads the agent. CI skips the launchctl calls (MACOS_SETUP_CI,
+# like colima start): hosted runners cannot rely on a user GUI session, so
+# only the plist file is asserted there.
+install_dotfiles_sync_agent() {
+    local script log_dir log_file plist uid
+    script="$(cd "$(dirname "${BASH_SOURCE[0]}")/../config" 2>/dev/null && pwd)/dotfiles-sync.sh"
+    if [[ ! -f "$script" ]]; then
+        echo "WARN: missing $script; the daily dotfiles sync agent is not installed" >&2
+        return 1
+    fi
+    log_dir="${XDG_STATE_HOME:-$HOME/.local/state}"
+    log_file="$log_dir/dotfiles-sync.log"
+    if ! mkdir -p "$HOME/Library/LaunchAgents" "$log_dir"; then
+        echo "WARN: cannot create $HOME/Library/LaunchAgents" >&2
+        return 1
+    fi
+    plist="$HOME/Library/LaunchAgents/$DOTFILES_SYNC_LABEL.plist"
+
+    printf '%s\n' \
+        '<?xml version="1.0" encoding="UTF-8"?>' \
+        '<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">' \
+        '<plist version="1.0">' \
+        '<dict>' \
+        '    <key>Label</key>' \
+        "    <string>$DOTFILES_SYNC_LABEL</string>" \
+        '    <key>ProgramArguments</key>' \
+        '    <array>' \
+        '        <string>/bin/bash</string>' \
+        "        <string>$script</string>" \
+        '    </array>' \
+        '    <key>StartCalendarInterval</key>' \
+        '    <dict>' \
+        '        <key>Hour</key>' \
+        '        <integer>12</integer>' \
+        '        <key>Minute</key>' \
+        '        <integer>0</integer>' \
+        '    </dict>' \
+        '    <key>StandardOutPath</key>' \
+        "    <string>$log_file</string>" \
+        '    <key>StandardErrorPath</key>' \
+        "    <string>$log_file</string>" \
+        '</dict>' \
+        '</plist>' >"$plist"
+
+    if [[ -n "${MACOS_SETUP_CI:-}" ]]; then
+        return 0
+    fi
+    uid="$(id -u)"
+    # bootout first so an updated plist reloads cleanly; failing because
+    # the agent is not loaded yet is expected and ignored.
+    launchctl bootout "gui/$uid/$DOTFILES_SYNC_LABEL" >/dev/null 2>&1 || true
+    if ! launchctl bootstrap "gui/$uid" "$plist"; then
+        echo "WARN: launchctl bootstrap failed for $plist" >&2
+        return 1
+    fi
+    return 0
+}

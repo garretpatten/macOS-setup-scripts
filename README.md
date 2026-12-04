@@ -149,6 +149,7 @@ macOS-setup-scripts/
 │   │       ├── system-config.sh  # defaults write, firewall, pmset; restarts services
 │   │       ├── organizeHome.sh   # Home directory layout
 │   │       ├── dotfiles.sh       # Symlink/links from the ~/Projects/dotfiles clone
+│   │       ├── dotfiles-sync.sh  # Daily launchd job: ff-only pull → submodules → relink → nvim restore
 │   │       ├── dotfiles.manifest # Home-directory link entries, copy-if-missing files, and pinned url downloads
 │   │       ├── dev.sh            # Dotfiles, global git config, colima start
 │   │       ├── validate-config.sh # Assert the dotfiles tier model + cooldown configs
@@ -171,8 +172,8 @@ Dotfiles are **not stored in this repository**: provisioning keeps a standalone 
 3. `config/organizeHome.sh` — home directory layout
 4. `install/cli.sh`, `install/media.sh`, `install/productivity.sh` — category installs
 5. `install/dev.sh` — development Homebrew stack, NVM, opencode CLI, clone-all (every garretpatten repo into `~/Projects`)
-6. `config/dev.sh` — dotfiles (XDG symlinks + home-file links from the clone), global Git settings (always-ensure parity writes), desktop picture, `colima start`
-7. `config/validate-config.sh` — assert the dotfiles tier model, package supply-chain cooldown configs, git identity parity, and the manifest url wallpaper are provisioned
+6. `config/dev.sh` — dotfiles (XDG symlinks + home-file links from the clone + the daily-sync LaunchAgent), global Git settings (always-ensure parity writes), desktop picture, `colima start`
+7. `config/validate-config.sh` — assert the dotfiles tier model, package supply-chain cooldown configs, git identity parity, the manifest url wallpaper, and the daily-sync LaunchAgent are provisioned
 8. `install/security.sh` — security packages, Proton Pass installer, `~/Hacking` clones
 9. `install/shell.sh` — shell/terminal Homebrew packages
 10. `install/post-install.sh` — `brew` maintenance
@@ -208,12 +209,13 @@ Adjust `config/system-config.sh` if you prefer stricter security (for example ke
 ## Logging
 
 - **Error log**: `setup_errors.log` at the repository root (see `ERROR_LOG_FILE` in `utils.sh`). The file is gitignored (`*.log`).
+- **Daily-sync log**: `~/.local/state/dotfiles-sync.log` (see **Daily sync** under [Dotfiles integration notes](#dotfiles-integration-notes)) records every scheduled sync run.
 
 ## Testing
 
 Tests come in two layers:
 
-- **Unit tests** (`tests/*.bats`, [bats-core](https://github.com/bats-core/bats-core)): fast, pure Bash and filesystem checks for `utils.sh` helpers, `lib/dotfiles-install.sh` and `lib/projects.sh` (against a sandboxed `~/Projects/dotfiles` clone seeded from `tests/fixtures/dotfiles` — no network), and the `run-install.sh` / `run-config.sh` / `master.sh` orchestration (step order, `--ci`, `--smoke`, clone ensuring, error logging), plus the leaf install scripts' CORE/HEAVY `--smoke` tiers (`smoke-mode.bats`) and the work-machine gate (`machine.bats`) with fake `brew`/`git`/`curl`/`defaults`/`sudo`/`pmset`/`osascript`/`tldr` binaries. Each test runs in a `mktemp -d` sandbox with `HOME` pointed into it, fake binaries from `tests/stubs/`, and a sandbox `src/scripts` tree whose child scripts only record that they ran. Nothing touches Homebrew or `defaults`, so they run on Linux or macOS.
+- **Unit tests** (`tests/*.bats`, [bats-core](https://github.com/bats-core/bats-core)): fast, pure Bash and filesystem checks for `utils.sh` helpers, `lib/dotfiles-install.sh` and `lib/projects.sh` (against a sandboxed `~/Projects/dotfiles` clone seeded from `tests/fixtures/dotfiles` — no network), the `run-install.sh` / `run-config.sh` / `master.sh` orchestration (step order, `--ci`, `--smoke`, clone ensuring, error logging), the leaf install scripts' CORE/HEAVY `--smoke` tiers (`smoke-mode.bats`), the work-machine gate (`machine.bats`), and the daily dotfiles-sync job (`dotfiles-sync.bats`, exercising pull/dirty/diverged semantics against a real local git origin — no network). Each test runs in a `mktemp -d` sandbox with `HOME` pointed into it, fake binaries from `tests/stubs/` (`brew`, `git`, `curl`, `defaults`, `sudo`, `pmset`, `osascript`, `launchctl`, `nvim`, `tldr`, …), and a sandbox `src/scripts` tree whose child scripts only record that they ran. Nothing touches Homebrew or `defaults`, so they run on Linux or macOS.
 - **Smoke profile** (`master.sh --ci --smoke` on `macos-latest`, every push/PR): each install script's CORE tier only — one formula pour, one cask per category, both third-party taps (`src-cli`, `oh-my-posh`), two `curl | bash` installers (nvm, opencode CLI) — plus the entire config side. ~5–7 min of in-job time instead of the ~27 min full provision.
 - **Full provision** (`master.sh --ci` on `macos-latest`, weekly schedule + `workflow_dispatch`): the complete workstation provision, which is the only coverage for the heavy brew side effects; the workflow judges the run from the structured `[ERROR]` lines in `setup_errors.log` and checks a per-category sample of installed packages.
 
@@ -248,9 +250,10 @@ Layout:
 ```text
 tests/
 ├── utils.bats             # utils.sh helpers
-├── dotfiles-install.bats  # lib/dotfiles-install.sh (clone, symlinks, hybrids, machine flag)
+├── dotfiles-install.bats  # lib/dotfiles-install.sh (clone, symlinks, hybrids, machine flag, sync agent)
+├── dotfiles-sync.bats     # config/dotfiles-sync.sh (daily job: pull, dirty, diverged) + dotfiles.sh wiring
 ├── projects.bats          # lib/projects.sh (clone-all delegation)
-├── validate-config.bats   # config/validate-config.sh (tier model, cooldowns)
+├── validate-config.bats   # config/validate-config.sh (tier model, cooldowns, sync agent)
 ├── run-install.bats        # run-install.sh (--ci/--smoke, order, error log)
 ├── run-config.bats         # run-config.sh (order, OS guard, clone ensuring)
 ├── master.bats             # master.sh orchestration
@@ -259,7 +262,7 @@ tests/
 ├── tmux-plugins.bats       # config/tmux-plugins.sh (plugin parsing)
 ├── system-config.bats      # config/system-config.sh (defaults writes)
 ├── helpers/setup.bash      # sandbox setup, fixture tree builder
-├── stubs/                  # fake brew, curl, zsh, git, sudo, defaults, pmset, tldr
+├── stubs/                  # fake brew, curl, zsh, git, sudo, defaults, pmset, osascript, launchctl, nvim, tldr
 └── fixtures/              # recording child script, dotfiles clone fixture, sample files
 ```
 
@@ -324,7 +327,7 @@ Creates `~/Books`, `~/Games`, `~/Hacking`, `~/Projects`; removes empty `~/Templa
 
 #### Dotfiles (`config/dotfiles.sh`)
 
-Dotfiles live once, as a standalone clone at **`~/Projects/dotfiles`** (cloned on demand by `master.sh` / `run-config.sh`). `config/dotfiles.sh` symlinks each clone **`config/<app>/`** tree into **`~/.config/`**, keeps real dirs with linked entries for the **`opencode`** (runtime writes) and **`ghostty`** (generated per-OS entry) hybrids, links/copies home files from `config/dotfiles.manifest`, backs up a stale **`~/.tmux.conf`** shim, and — on interactive runs — asks whether to create the **`~/.machine_work`** work-machine flag (CI never creates it). On work machines the pass also links the **`opencode.work.jsonc`** and **`home/.npmrc.work`** variants instead of the personal files, links opencode skills per-entry so machine-local work skills survive, and never links the clone's **`githooks`** (MDM/company tooling deploys and owns hooks there)
+Dotfiles live once, as a standalone clone at **`~/Projects/dotfiles`** (cloned on demand by `master.sh` / `run-config.sh`). `config/dotfiles.sh` symlinks each clone **`config/<app>/`** tree into **`~/.config/`**, keeps real dirs with linked entries for the **`opencode`** (runtime writes) and **`ghostty`** (generated per-OS entry) hybrids, links/copies home files from `config/dotfiles.manifest`, backs up a stale **`~/.tmux.conf`** shim, installs the daily-sync LaunchAgent (**`com.garretpatten.dotfiles-sync`**, see **Daily sync** under [Dotfiles integration notes](#dotfiles-integration-notes)), and — on interactive runs — asks whether to create the **`~/.machine_work`** work-machine flag (CI never creates it). On work machines the pass also links the **`opencode.work.jsonc`** and **`home/.npmrc.work`** variants instead of the personal files, links opencode skills per-entry so machine-local work skills survive, and never links the clone's **`githooks`** (MDM/company tooling deploys and owns hooks there)
 
 #### Development (`config/dev.sh`)
 
@@ -332,7 +335,7 @@ Runs `config/dotfiles.sh`, then always-ensure global Git settings (idempotent wr
 
 #### Config validation (`config/validate-config.sh`)
 
-Asserts the dotfiles tier model (Tier-1 `~/.config` symlinks, the `opencode`/`ghostty` hybrid entries, home-file links — all resolving into the `~/Projects/dotfiles` clone) and the 7-day package supply-chain cooldown configs (npm, pip, uv, cargo, bundler) present in the clone, declared in `config/dotfiles.manifest`, and provisioned into `$HOME` — accepting the work-machine targets (work npmrc/opencode variants, per-entry opencode skills, no githooks link) where **`~/.machine_work`** exists — plus the direct provisioning outcomes: the git identity parity settings, the manifest url wallpaper asset, and the opencode CLI binary. Exits non-zero and logs to `setup_errors.log` when anything is missing
+Asserts the dotfiles tier model (Tier-1 `~/.config` symlinks, the `opencode`/`ghostty` hybrid entries, home-file links — all resolving into the `~/Projects/dotfiles` clone) and the 7-day package supply-chain cooldown configs (npm, pip, uv, cargo, bundler) present in the clone, declared in `config/dotfiles.manifest`, and provisioned into `$HOME` — accepting the work-machine targets (work npmrc/opencode variants, per-entry opencode skills, no githooks link) where **`~/.machine_work`** exists — plus the direct provisioning outcomes: the git identity parity settings, the manifest url wallpaper asset, the opencode CLI binary, and the daily-sync LaunchAgent (installed, and — outside CI, where the `launchctl` bootstrap is skipped — loaded). Exits non-zero and logs to `setup_errors.log` when anything is missing
 
 #### Shell and terminal (`config/shell.sh`)
 
@@ -364,12 +367,13 @@ tail -n 50 setup_errors.log
 ## Dotfiles integration notes
 
 - **Source of truth**: dotfiles are consumed read-only from the standalone clone at **`~/Projects/dotfiles`** (canonical URL, cloned on demand; the path is recorded in `~/.dotfiles_path` for `home/.zshrc`). **`config/dotfiles.sh`** symlinks each clone **`config/<app>/`** tree to **`~/.config/<app>/`**; existing real directories at a target path are moved aside with a timestamped backup before linking.
+- **Daily sync (owned here)**: machines converge by pulling the clone — **never by re-provisioning**. `config/dotfiles.sh` installs a user-level LaunchAgent, **`~/Library/LaunchAgents/com.garretpatten.dotfiles-sync.plist`**, and (re)loads it via `launchctl bootstrap`; it runs **`config/dotfiles-sync.sh`** daily at 12:00 (a Mac asleep at the interval runs the job on wake). The job, in order: fast-forward-only `git pull` of the clone → pinned `git submodule update --init --recursive` (never `--remote`, so obsidian-skills stays at its recorded commit) → the idempotent relink pass (newly added apps plus the `opencode`/`ghostty` hybrids) → `nvim --headless "+Lazy! restore" +qa` so plugins match `lazy-lock.json`. A dirty, diverged, or unreachable clone is **skipped and reported**: the job logs to **`~/.local/state/dotfiles-sync.log`**, sends at most one desktop notification naming the failure, exits 0, and retries the next day — it never stashes, resets, or forces, never prompts, and never restarts running apps. Notifications fire only on failure; suppress them per machine with **`DOTFILES_SYNC_NOTIFY=0`** in **`~/.local_extras`** (the same variable as the ubuntu-setup-scripts systemd job, so one line quiets every OS). CI skips the `launchctl` bootstrap (`MACOS_SETUP_CI`, like `colima start`), and `config/validate-config.sh` then asserts the installed plist only.
 - **Hybrid apps**: **`opencode`** keeps a real **`~/.config/opencode/`** with `AGENTS.md`, `commands`, `opencode.jsonc`, `skills`, and `cli.json` linked into the clone (a whole-dir symlink would leak OpenCode's runtime writes back into the clone). **`ghostty`** keeps a real dir with a generated entry that `config-file`-includes the clone's `base.conf` plus `macos.conf` on Darwin (`linux.conf` elsewhere) and a `themes` symlink — Ghostty has no conditional includes, so per-OS selection happens at provision time.
 - **Home files link, not copy**: `config/dotfiles.manifest` **`link`** entries (`~/.zshrc`, `~/.zshenv`, `~/.vimrc`, `~/.npmrc`, `~/.cargo/config.toml`) symlink into the clone so pulls flow straight through; an existing non-link destination is backed up as `<dest>.dotfiles-bak-<ts>`. **`file`** entries stay copy-if-missing (`~/.bashrc`, `~/.bundle/config`, VS Code settings). **Never symlink the whole `.cargo` tree** — rustup owns `~/.cargo/bin`, `env`, and the registry.
 - **Package supply-chain cooldowns**: the dotfiles clone carries 7-day publish-age cooldowns for npm (`home/.npmrc`), pip (`config/pip/pip.conf`), uv (`config/uv/uv.toml`), and cargo (`home/.cargo/config.toml`). pip and uv arrive via the XDG symlink pass; npm and cargo are per-file manifest links. `config/validate-config.sh` asserts all of this (symlink-aware) after provisioning.
 - **Work machines**: `home/.zshrc` sources the synced `config/zsh/work.zsh` layer only where **`~/.machine_work`** exists. Provisioning asks once on interactive runs (default: not a work machine) and refreshes an existing flag without asking; CI and other non-interactive runs never create it. The same flag gates the link pass: **`opencode.work.jsonc`** links as `~/.config/opencode/opencode.jsonc`, **`home/.npmrc.work`** links as `~/.npmrc` (manifest `link-personal`/`link-work` kinds), opencode skills link per-entry into a real `~/.config/opencode/skills/` so machine-local work skills survive, and the clone's **`config/githooks`** is never linked — MDM/company tooling deploys and owns hooks on work machines. The install side consumes the same flag through `src/scripts/lib/machine.sh` to skip personal apps at install time. Secrets stay in `~/.local_extras`, never in the clone.
 - **tmux**: tmux reads **`~/.config/tmux/tmux.conf`** via the XDG symlink pass; a stale **`~/.tmux.conf`** shim is backed up out of the way so it cannot shadow the real config.
-- **Upstream workflow**: after pulling the `~/Projects/dotfiles` clone, run **`npm run config`** (or `master.sh`) to reconcile links on this machine.
+- **Upstream workflow**: the daily-sync LaunchAgent pulls the clone and reconciles links automatically, so machines converge without re-provisioning. Re-running **`npm run config`** (or `master.sh`) stays the tool for manifest/home-file changes, a fresh machine, or after editing provisioning itself.
 
 ## Maintainers
 
